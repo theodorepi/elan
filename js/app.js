@@ -631,7 +631,7 @@ const K = {
   },
 };
 async function exportData() {
-  const txt = JSON.stringify({ ...S, live: null }), name = `elan-${today()}.json`; let ok = false;
+  const txt = JSON.stringify({ ...S, live: null }), name = `sportpagnan-${today()}.json`; let ok = false;
   try {
     const dl = window.claude?.use && await window.claude.use('downloads');
     if (dl) { await dl.save({ filename: name, data: new Blob([txt], { type: 'application/json' }) }); ok = true; }

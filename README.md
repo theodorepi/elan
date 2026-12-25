@@ -1,4 +1,4 @@
-# Élan
+# Sportpagnan
 
 PWA de suivi sportif : muscu, calisthénie, explosivité et mobilité pour le volley. Sans compte, sans serveur, utilisable hors ligne. Les données restent dans le navigateur (`localStorage`, clé `elan.v1`).
 

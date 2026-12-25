@@ -73,12 +73,13 @@ function vHome() {
   const week = Array.from({ length: 7 }, (_, i) => addDays(wk, i));
   const n = S.logs.filter(l => dkey(l.t) >= wk).length, rate = S.events.filter(e => L.toRate(e, Date.now())).sort((a, b) => a.date < b.date ? 1 : -1), st = L.streak(S.logs, k), last = [...S.logs].sort((a, b) => b.t - a.t)[0];
   const up = S.plan.filter(p => p.date > k && !p.log && tpl(p.tpl)).sort((a, b) => a.date < b.date ? -1 : 1)[0];
+  const upBtn = up ? btn('plan', 'Voir la prochaine séance', 'ghost', `data-id="${up.id}"`) : '';
   let hero;
   if (S.live) hero = `<p>Séance en cours</p><h2>${esc(S.live.name)}</h2><p>${S.live.circ ? circTxt(S.live.circ) : pl(S.live.items.flatMap(i => i.sets).filter(s => s.ok).length, 'série validée', 'séries validées')}</p>${btn('go', 'Reprendre', 'go', 'data-to="live"')}`;
-  else if (next[0]) { const t = tpl(next[0].p.tpl); hero = `<p>Au programme</p><h2>${esc(t.name)}</h2><p>${summary(t)}</p>${btn('start', 'Commencer', 'go', `data-id="${t.id}" data-plan="${next[0].p.id}"`)}`; }
+  else if (next[0]) { const t = tpl(next[0].p.tpl); hero = `<p>Au programme</p><h2>${esc(t.name)}</h2><p>${summary(t)}</p>${btn('start', 'Commencer', 'go', `data-id="${t.id}" data-plan="${next[0].p.id}"`)}${btn('plan', 'Voir le contenu', 'ghost', `data-id="${next[0].p.id}"`)}`; }
   else if (games.some(g => !g.done)) { const { e } = games.find(g => !g.done); hero = `<p>Aujourd'hui</p><h2>${EV[e.kind]}</h2><p>${esc([e.opp && `Contre ${e.opp}`, evInfo(e) || L.dur(e.min)].filter(Boolean).join(' · '))}</p>${rate.includes(e) ? '' : btn('ev', 'Voir le détail', 'go', `data-id="${e.id}"`)}`; }
-  else if (items.some(i => i.done && !i.e)) hero = `<p>Aujourd'hui</p><h2>Séance faite</h2><p>${up ? `Prochaine : ${esc(tpl(up.tpl).name)}, ${fdate(up.date, { weekday: 'long' })}` : 'Rien d’autre de prévu'}</p>${btn('go', 'Voir le bilan', 'go', `data-to="bilan-${items.find(i => i.done && !i.e).done}"`)}`;
-  else hero = `<p>Rien de prévu</p><h2>On s'entraîne ?</h2><p>${up ? `Prochaine : ${esc(tpl(up.tpl).name)}, ${fdate(up.date, { weekday: 'long' })}` : 'Choisis une séance et lance-toi'}</p>${btn('choose', 'Choisir une séance', 'go')}`;
+  else if (items.some(i => i.done && !i.e)) hero = `<p>Aujourd'hui</p><h2>Séance faite</h2><p>${up ? `Prochaine : ${esc(tpl(up.tpl).name)}, ${fdate(up.date, { weekday: 'long' })}` : 'Rien d’autre de prévu'}</p>${btn('go', 'Voir le bilan', 'go', `data-to="bilan-${items.find(i => i.done && !i.e).done}"`)}${upBtn}`;
+  else hero = `<p>Rien de prévu</p><h2>On s'entraîne ?</h2><p>${up ? `Prochaine : ${esc(tpl(up.tpl).name)}, ${fdate(up.date, { weekday: 'long' })}` : 'Choisis une séance et lance-toi'}</p>${btn('choose', 'Choisir une séance', 'go')}${upBtn}`;
   const more = S.live ? next.filter(i => i.p.id !== S.live.plan && i.p.tpl !== S.live.tpl) : next.slice(1), mt = S.events.filter(e => e.kind === 'match' && e.date > k).sort((a, b) => a.date < b.date ? -1 : 1)[0], jm = mt && Math.round((kdate(mt.date) - kdate(k)) / L.DAY);
   return top(cap(fdate(k)), ico('go', 'gear', 'Réglages', 'data-to="reglages"')) + demoBar() +
     `<section class="hero">${ball}<div>${hero}</div></section>
@@ -257,9 +258,14 @@ function readCal(txt) {
   const list = M.parseMatches(txt); if (!list.length) { G.err = 'Aucun match trouvé. Il faut au moins une date et une équipe par match.'; return drawSheet(); }
   const ts = M.teams(list); Object.assign(G, { list, teams: ts, team: ts.includes(S.set.team) ? S.set.team : ts[0] || '', no: [], err: '' }); open(impSheet);
 }
-const planMenu = id => () => { const p = S.plan.find(x => x.id === id), t = tpl(p.tpl); return head(esc(t.name)) + `<p class="sub">${cap(fdate(p.date))} · ${summary(t)}</p>
+// Aperçu : ce que contient une séance, sans la lancer
+const recipe = t => { const es = t.items.map(i => exo(i.ex)), zones = [...new Set(es.map(e => e.group))], gear = [...new Set(es.flatMap(e => e.equip))];
+  return `<ol class="rcp">${t.items.map((i, n) => `<li class="${i.ss && !t.circ ? 'ss' : ''}"><b>${esc(es[n].name)}</b><span>${t.circ ? itemTxt(t, i, es[n]).replace(' chaque tour', '') : fmtTarget(es[n].type, i) + (es[n].uni ? ' par côté' : '')}</span></li>`).join('')}</ol>
+  ${t.circ ? `<p>${circTxt(t.circ)}${t.circ.pause ? `, ${clock(t.circ.pause)} entre les tours` : ''}</p>` : ''}${t.items.length ? `<dl class="rcd"><dt>Zones</dt><dd>${esc(zones.join(', '))}</dd><dt>Matériel</dt><dd>${gear.length ? gear.map(q => EQUIP[q]).join(', ') : 'Aucun'}</dd></dl>` : '<p class="sub">Séance vide.</p>'}`; };
+const peekSheet = id => () => { const t = tpl(id); return head(esc(t.name)) + `<p class="sub">${summary(t)}</p>${recipe(t)}<div class="bar">${btn('go', 'Ouvrir la séance', 'soft', `data-to="seance-${id}"`)}${btn('start', 'Commencer', 'main', `data-id="${id}"`)}</div>`; };
+const planMenu = id => () => { const p = S.plan.find(x => x.id === id), t = tpl(p.tpl); return head(esc(t.name)) + `<p class="sub">${cap(fdate(p.date))} · ${summary(t)}</p>${recipe(t)}
   <label class="fld">Déplacer au<input type="date" id="mv" data-c="mv" data-id="${id}" value="${p.date}"></label>
-  <div class="stack">${btn('start', 'Commencer maintenant', 'main', `data-id="${t.id}" data-plan="${id}"`)}${btn('go', 'Voir la séance', 'soft', `data-to="seance-${t.id}"`)}${btn('unplan', 'Retirer du planning', 'soft', `data-id="${id}"`)}${p.serie && S.plan.some(x => x.serie === p.serie && x.date > p.date && !x.log) ? btn('unplan', 'Retirer celle-ci et les suivantes', 'soft', `data-id="${id}" data-all="1"`) : ''}</div>`; };
+  <div class="stack">${btn('start', 'Commencer maintenant', 'main', `data-id="${t.id}" data-plan="${id}"`)}${btn('go', 'Ouvrir la séance', 'soft', `data-to="seance-${t.id}"`)}${btn('unplan', 'Retirer du planning', 'soft', `data-id="${id}"`)}${p.serie && S.plan.some(x => x.serie === p.serie && x.date > p.date && !x.log) ? btn('unplan', 'Retirer celle-ci et les suivantes', 'soft', `data-id="${id}" data-all="1"`) : ''}</div>`; };
 
 // ---------- Séance en cours
 const mkSets = (e, n, lo, ex) => { const last = L.historyOf(S.logs, ex).filter(h => !h.circ).at(-1)?.work; return Array.from({ length: n }, (_, k) => { const s = last?.[Math.min(k, last.length - 1)]; const a = hasA(e.type) && e.type !== 'cht' && s ? s.a : 0; return { a, a0: a, b: s?.b || lo, ok: false }; }); };
@@ -454,7 +460,7 @@ const exoSheet = () => head(X.edit ? 'Modifier l’exercice' : 'Nouvel exercice'
   <label class="fld">Ce que tu mesures<select id="xt" data-c="xt" ${X.edit ? 'disabled' : ''}>${TYPES.map(([v, n]) => `<option value="${v}" ${v === X.type ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
   <label class="sw"><span>Un côté à la fois</span><input type="checkbox" data-c="xu" ${X.uni ? 'checked' : ''}></label><label class="fld">Consigne (facultatif)<textarea id="xc" data-i="x" data-f="cue" rows="2">${esc(X.cue)}</textarea></label>
   <div class="bar">${X.edit ? btn('xdel', 'Supprimer', 'soft') : ''}${btn('xok', 'Enregistrer', 'main')}</div>`;
-const chooseSheet = () => head('Choisir une séance') + `<ul class="rows">${S.tpls.filter(t => t.items.length).map(t => `<li><button data-a="start" data-id="${t.id}"><b>${esc(t.name)}</b><span>${summary(t)}</span>${ic('right')}</button></li>`).join('')}</ul><div class="bar">${btn('free', 'Séance libre', 'soft')}</div>`;
+const chooseSheet = () => head('Choisir une séance') + `<p class="sub">Touche un nom pour voir le contenu, ou la flèche pour commencer.</p><ul class="rows">${S.tpls.filter(t => t.items.length).map(t => `<li class="xr"><button data-a="peek" data-id="${t.id}"><b>${esc(t.name)}</b><span>${summary(t)}</span></button><button class="icb playb" data-a="start" data-id="${t.id}" aria-label="Commencer ${esc(t.name)}">${ic('play')}</button></li>`).join('')}</ul><div class="bar">${btn('free', 'Séance libre', 'soft')}</div>`;
 
 // ---------- Actions
 const route = () => { const h = decodeURIComponent(location.hash.slice(1)) || 'aujourdhui', i = h.indexOf('-'); return i < 0 ? [h] : [h.slice(0, i), h.slice(i + 1)]; };
@@ -484,6 +490,7 @@ const A = {
   },
   fav: d => { const on = !xs(d.id).fav; setX(d.id, { fav: on }); save(); main.querySelectorAll('.fav').forEach(b => { if (b.dataset.id === d.id) b.setAttribute('aria-pressed', on); }); toast(on ? 'Ajouté aux favoris.' : 'Retiré des favoris.'); },
   week: d => location.replace('#semaine-' + d.k), ptab: d => { ptab = d.v; render(); }, cue: () => { cueOn = !cueOn; render(); },
+  peek: d => open(peekSheet(d.id)),
   volNow: () => { const id = uid(); S.events.push({ id, date: today(), kind: 'entr', min: 120, feel: 0, h: '' }); save(); render(); open(evSheet(id)); },
   circGo: () => { const v = S.live; audio(); v.go = true; v.start = v.c0 = Date.now(); v.pausedAt = 0; circK = 0; save(); render(); scrollTo(0, 0); },
   circPause: () => { const v = S.live; audio(); if (v.pausedAt) { v.c0 += Date.now() - v.pausedAt; v.pausedAt = 0; } else v.pausedAt = Date.now(); save(); render(); },

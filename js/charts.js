@@ -10,7 +10,7 @@ let live = [];
 export function reset() { live.forEach(e => ro.unobserve(e)); live = []; }
 const mount = (el, draw) => { el._draw = () => { el._w = el.clientWidth; if (el._w) draw(el._w); }; el._draw(); ro.observe(el); live.push(el); };
 
-export function line(el, pts, unit) {
+export function line(el, pts, unit, dg = 1) {
   mount(el, W => {
     const H = 190, L = 40, R = 14, T = 26, B = 24;
     const vs = pts.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi - lo) * .15 || hi * .1 || 1;
@@ -19,8 +19,8 @@ export function line(el, pts, unit) {
     const X = t => pts.length === 1 ? (L + W - R) / 2 : L + (t - t0) / (t1 - t0 || 1) * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
     const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`).join('');
     const xl = pts.length === 1 ? [[t0, 'middle']] : [[t0, 'start'], [t1, 'end']];
-    el.innerHTML = `<svg width="${W}" height="${H}" role="img" tabindex="0" aria-label="De ${nf(vs[0])} à ${nf(vs.at(-1))} ${unit}">
-      ${ty.map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${nf(v)}</text>`).join('')}
+    el.innerHTML = `<svg width="${W}" height="${H}" role="img" tabindex="0" aria-label="De ${nf(vs[0], dg)} à ${nf(vs.at(-1), dg)} ${unit}">
+      ${ty.map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${nf(v, dg)}</text>`).join('')}
       ${pts.length > 1 ? `<path class="area" d="${d}L${X(t1)} ${H - B}L${X(t0)} ${H - B}Z"/>` : ''}<path class="ln" d="${d}"/>
       ${xl.map(([t, a]) => `<text x="${X(t)}" y="${H - 5}" text-anchor="${a}">${day(t)}</text>`).join('')}
       <line class="cross" y1="${T}" y2="${H - B}"/><circle class="dot" r="5"/></svg><div class="tip"></div>`;
@@ -29,7 +29,7 @@ export function line(el, pts, unit) {
     const show = i => {
       k = Math.max(0, Math.min(pts.length - 1, i)); const p = pts[k], x = X(p.t);
       dot.setAttribute('cx', x); dot.setAttribute('cy', Y(p.v)); cr.setAttribute('x1', x); cr.setAttribute('x2', x);
-      tip.innerHTML = `<b>${nf(p.v)} ${unit}</b> ${day(p.t)}`;
+      tip.innerHTML = `<b>${nf(p.v, dg)} ${unit}</b> ${day(p.t)}`;
       tip.style.left = Math.max(L, Math.min(W - tip.offsetWidth, x - tip.offsetWidth / 2)) + 'px';
     };
     show(k);

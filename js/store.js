@@ -6,14 +6,15 @@ const KEY = 'elan.v1';
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const fresh = () => ({
   v: 1, tpls: structuredClone(TEMPLATES), logs: [], plan: [], custom: [], skills: {}, live: null,
-  set: { sound: true, vib: true, step: 2.5, equip: null }, saved: 0,
+  events: [], meas: [], ex: {}, // volley, mesures et tests, réglages par exercice
+  set: { sound: true, vib: true, step: 2.5, equip: null, bar: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], reach: 0 }, saved: 0,
 });
 export let S = fresh();
 export let durable = true;
 let raw = null;
 try { raw = localStorage.getItem(KEY); } catch { durable = false; }
 export let broken = false;
-if (raw) try { S = { ...fresh(), ...JSON.parse(raw) }; } catch {
+if (raw) try { const o = JSON.parse(raw); S = { ...fresh(), ...o, set: { ...fresh().set, ...o.set } }; } catch {
   broken = true; // on garde une copie avant de repartir de zéro
   try { localStorage.setItem(KEY + '.abime', raw); } catch {}
 }
@@ -33,12 +34,15 @@ export const tpl = id => S.tpls.find(t => t.id === id);
 
 export const isBackup = o => {
   const arr = x => Array.isArray(x), str = x => typeof x === 'string', set = s => s && typeof s.a === 'number' && typeof s.b === 'number';
+  const day = d => /^\d{4}-\d\d-\d\d$/.test(d);
   const id = x => str(x) && /^[a-z0-9-]+$/.test(x);
   return !!o && o.v === 1 && arr(o.tpls) && arr(o.logs) && arr(o.plan) && arr(o.custom) &&
     o.tpls.every(t => id(t.id) && str(t.name) && arr(t.items) && t.items.every(i => id(i.ex) && [i.sets, i.lo, i.hi, i.rest].every(n => typeof n === 'number'))) &&
     o.logs.every(l => id(l.id) && str(l.name) && typeof l.t === 'number' && arr(l.items) && l.items.every(i => id(i.ex) && arr(i.sets) && i.sets.every(set))) &&
     o.plan.every(p => id(p.id) && /^\d{4}-\d\d-\d\d$/.test(p.date)) &&
-    o.custom.every(e => id(e.id) && str(e.name) && str(e.group) && arr(e.equip) && e.equip.every(id) && ['kg', 'pc', 'rep', 'sec', 'secl', 'cm'].includes(e.type));
+    o.custom.every(e => id(e.id) && str(e.name) && str(e.group) && arr(e.equip) && e.equip.every(id) && ['kg', 'pc', 'rep', 'sec', 'secl', 'cm', 'cht'].includes(e.type)) &&
+    (o.events ?? []).every(e => id(e.id) && day(e.date) && ['entr', 'match'].includes(e.kind) && typeof e.min === 'number' && typeof e.feel === 'number') &&
+    (o.meas ?? []).every(m => id(m.id) && id(m.k) && day(m.d) && typeof m.v === 'number');
 };
 
 // Douze semaines fictives, marquées « demo » pour pouvoir les retirer sans toucher au reste
@@ -59,7 +63,12 @@ export function addDemo() {
       }) });
   });
   for (let w = 0; w < 4; w++) week.forEach((id, d) => { const date = addDays(monday(today), off[d] + w * 7); if (date >= today) S.plan.push({ id: uid(), demo: true, date, tpl: id }); });
+  for (let w = -11; w < 4; w++) for (const [o, kind, min] of [[1, 'entr', 120], [3, 'entr', 120], ...(w % 2 ? [] : [[6, 'match', 90]])]) {
+    const date = addDays(monday(today), o + w * 7); S.events.push({ id: uid(), demo: true, date, kind, min, feel: date < today ? 3 + (rnd() > .6) : 0 });
+  }
+  [['poids', 74, .15, 7], ['detente', 52, 2.2, 28], ['attaque', 301, 2.5, 28], ['sprint10', 1.94, -.03, 28]].forEach(([k, v, inc, gap]) => { for (let n = 0, d = 80; d > 0; d -= gap, n++) S.meas.push({ id: uid(), demo: true, k, d: addDays(today, -d), v: Math.round((v + inc * n) * 100) / 100 }); });
   if (!S.plan.some(p => p.date === today)) S.plan.push({ id: uid(), demo: true, date: today, tpl: 'push' });
 }
-export const hasDemo = () => S.logs.some(l => l.demo) || S.plan.some(p => p.demo);
-export function clearDemo() { S.logs = S.logs.filter(l => !l.demo); S.plan = S.plan.filter(p => !p.demo); }
+const DEMO = ['logs', 'plan', 'events', 'meas'];
+export const hasDemo = () => DEMO.some(k => S[k].some(x => x.demo));
+export function clearDemo() { DEMO.forEach(k => { S[k] = S[k].filter(x => !x.demo); }); }

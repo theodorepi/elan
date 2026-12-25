@@ -3,7 +3,7 @@
 --blue:light-dark(#1b46d1,#7f9cff);--field:#1b46d1;--tint:light-dark(#e7ecfd,#1f2a52);--yel:#ffd60a;--on:light-dark(#fff,#0d1330);--pad:20px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html{height:100%}
+html{height:100%;scroll-padding-bottom:90px}
 body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip}
 h1,h2,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -82,3 +82,11 @@ dialog .bar{bottom:-16px;padding-bottom:16px;margin-bottom:-16px}.sh{display:fle
 .spark polyline{fill:none;stroke:var(--mut);stroke-width:2;stroke-linejoin:round}.spark circle{fill:var(--blue)}
 .hb{display:grid;gap:10px}.hb li{display:grid;grid-template-columns:minmax(90px,30%) 1fr 34px;gap:10px;align-items:center;font-size:15px}.hb i{height:12px}.hb u{display:block;height:100%;background:var(--blue);border-radius:0 4px 4px 0}.hb b{text-align:right;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+i.vol{background:var(--yel);box-shadow:inset 0 0 0 1px #a88c00}.dots{display:flex;gap:3px;height:8px}.week .dots{justify-content:center}
+.ev .volley{background:var(--yel);color:#15171c}.ev .sub{font-size:14px}
+.load .key{font-size:15px;color:var(--ink)}.split{display:flex;gap:2px;height:12px}.split i{border-radius:4px}.split .v{background:var(--yel)}.split .g{background:var(--blue)}
+.mynote{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600;margin-top:-10px}.mynote .ic{width:18px;color:var(--mut)}
+.plates{text-align:center;font-size:15px;min-height:22px;margin-top:-4px;grid-column:1/-1}
+.add{display:grid;grid-template-columns:1fr 1fr;gap:10px}.add .btn{grid-column:1/-1}
+.mh li{display:grid;grid-template-columns:auto 1fr 46px;gap:12px;align-items:center;min-height:50px;border-bottom:1px solid var(--line)}.mh span{color:var(--mut);font-size:15px}
+.wrap{display:flex;flex-wrap:wrap;gap:8px}.wrap button{min-width:52px;min-height:44px;border-radius:12px;background:var(--soft);text-align:center;font-weight:600}.wrap [aria-pressed=true]{background:var(--blue);color:var(--on)}

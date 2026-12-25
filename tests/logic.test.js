@@ -41,3 +41,36 @@ test('série de semaines', () => {
   assert.equal(L.streak([at('2026-12-15'), at('2026-12-08')], '2026-12-25'), 2);
   assert.equal(L.streak([], '2026-12-25'), 0);
 });
+
+test('disques par côté', () => {
+  const P = [25, 20, 15, 10, 5, 2.5, 1.25];
+  assert.deepEqual(L.plates(82.5, 20, P).out, [25, 5, 1.25]);
+  assert.equal(L.plates(61, 20, P).left, 1);
+  assert.equal(L.plates(15, 20, P).under, true);
+});
+test('échauffement : croissant, sous la charge de travail, jamais sous la barre', () => {
+  assert.deepEqual(L.warmup(80, 20), [{ a: 40, b: 8 }, { a: 55, b: 4 }, { a: 67.5, b: 2 }]);
+  assert.deepEqual(L.warmup(30, 20).map(s => s.a), [20, 25]);
+  assert.deepEqual(L.warmup(20, 20), []);
+});
+test('échauffement dans un superset : fini avant d’enchaîner', () => {
+  const items = [{ ss: true, sets: [st(1, 1, 'w'), st(1, 1, 'w'), {}] }, { sets: [{}] }], path = []; let i = 0, r;
+  do { items[i].sets.find(s => !s.ok).ok = true; r = L.nextStep(items, i); path.push([r.i, r.rest]); i = r.i; } while (!r.end);
+  assert.deepEqual(path, [[0, true], [0, true], [1, false], [1, false]]);
+});
+test('chrono : le plus court est le record, les anciens sprints sans temps sont ignorés', () => {
+  const e = () => ({ type: 'cht', cat: 'explo' }), a = log('a', 1, [st(0, 1)]), b = log('b', 2, [st(1.9, 1)]), c = log('c', 3, [st(1.85, 1), st(2, 1)]);
+  assert.deepEqual(L.recordsIn([a, b, c], b, e), []);
+  assert.deepEqual(L.recordsIn([a, b, c], c, e).map(r => [r.m, r.to]), [['tm', 1.85]]);
+});
+test('poids du corps à la date de la séance', () => {
+  L.setBody([{ d: '2026-02-01', v: 80 }, { d: '2026-01-01', v: 75 }]);
+  assert.equal(L.bodyAt(+L.kdate('2026-01-15')), 75); assert.equal(L.bodyAt(0), 75);
+  assert.equal(L.volume(log('a', +L.kdate('2026-02-02'), [st(10, 5)], 'pc'), () => ({ type: 'pc', bw: true })), 450);
+  L.setBody([]);
+});
+test('charge de la semaine', () => {
+  const logs = [{ t: +L.kdate('2026-12-22'), min: 60, feel: 4 }], ev = [{ date: '2026-12-23', min: 120, feel: 3 }, { date: '2026-12-24', min: 90, feel: 0 }];
+  assert.deepEqual(L.weekLoad(logs, ev, '2026-12-21'), { gym: 480, vol: 720 });
+  assert.equal(L.usualLoad(logs, ev, '2026-12-28'), 0);
+});

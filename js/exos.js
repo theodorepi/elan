@@ -1,6 +1,6 @@
 // Bibliothèque d'exercices.
 // Une ligne = nom | groupe | matériel (a+b = les deux) | mesure | consigne
-// Mesures : kg (charge × reps), pc (reps + lest), rep (reps), sec (durée), secl (durée + lest), cm (hauteur ou distance × reps)
+// Mesures : kg (charge × reps), pc (reps + lest), rep (reps), sec (durée), secl (durée + lest), cm (hauteur ou distance × reps), cht (chrono, le plus court est le meilleur)
 // Un « / » après la mesure signifie « par côté ».
 // L'identifiant vient du nom : ne pas renommer un exercice sans fixer l'ancien identifiant avec « #ancien-id » en fin de nom.
 
@@ -224,10 +224,10 @@ Pogo jumps sur une jambe|Pliométrie||rep/|Petits rebonds rapides, pied rigide.
 Corde à sauter|Pliométrie|corde|sec|Rebonds bas et réguliers sur l'avant du pied.
 Corde à sauter double tour|Pliométrie|corde|rep|Saute plus haut, tourne avec les poignets.
 Montée sur box explosive|Pliométrie|box|rep/|Décolle en haut, réception sur la même jambe.
-Sprint 5 mètres|Appuis et vitesse||rep|Départ position de défense, trois appuis puissants.
-Sprint 10 mètres|Appuis et vitesse||rep|Buste incliné, récupération complète entre les répétitions.
-Sprint 20 mètres|Appuis et vitesse||rep|Redresse-toi progressivement.
-Navette 5-10-5|Appuis et vitesse||rep/|Abaisse le bassin avant chaque changement de direction.
+Sprint 5 mètres|Appuis et vitesse||cht|Départ position de défense, trois appuis puissants.
+Sprint 10 mètres|Appuis et vitesse||cht|Buste incliné, récupération complète entre les répétitions.
+Sprint 20 mètres|Appuis et vitesse||cht|Redresse-toi progressivement.
+Navette 5-10-5|Appuis et vitesse||cht/|Abaisse le bassin avant chaque changement de direction.
 Pas chassés rapides|Appuis et vitesse||rep/|Reste bas, les pieds ne se croisent pas.
 Pas croisés et sprint|Appuis et vitesse||rep/|Premier pas croisé, puis accélère sur 5 mètres.
 Appuis rapides sur place|Appuis et vitesse||sec|Fréquence maximale pendant toute la durée.
@@ -336,13 +336,19 @@ Port de valise|Tronc|halteres|secl/|Une seule charge, reste parfaitement droit.
 Flexions du cou allongé|Tronc||rep|Menton rentré, décolle à peine la tête.`,
 };
 
+// Exercices où l'on soulève tout son corps : le poids compte dans le 1RM et le volume
+const BODY = new Set(['tractions-pronation', 'tractions-supination', 'tractions-prise-neutre', 'tractions-aux-anneaux', 'dips', 'dips-aux-anneaux', 'dips-barre-droite', 'muscle-up-barre', 'muscle-up-aux-anneaux']);
+// Barre chargée d'un seul côté : pas de calcul des disques
+const ONE_END = new Set(['landmine-press-a-un-bras', 'rowing-t-bar']);
+
 export const slug = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/œ/g, 'oe').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 export const EXOS = Object.entries(RAW).flatMap(([cat, txt]) => txt.trim().split('\n').map(l => {
   const [n, group, eq, t, cue] = l.split('|');
   const [name, id] = n.split('#');
-  return { id: id || slug(name), name, cat, group, equip: eq ? eq.split('+') : [], type: t.replace('/', ''), uni: t.endsWith('/'), cue };
+  const key = id || slug(name);
+  return { id: key, bw: BODY.has(key), bar: t[0] === 'k' && eq.split('+').includes('barre') && !ONE_END.has(key), name, cat, group, equip: eq ? eq.split('+') : [], type: t.replace('/', ''), uni: t.endsWith('/'), cue };
 }));
 
 // Figures : étapes = exercice, séries × objectif (reps ou secondes)
@@ -443,3 +449,16 @@ export const TEMPLATES = TPL.trim().split('\n= ').map(b => {
     return { ex, sets: +n, lo: +lo, hi: +hi, rest: +rest, ss: !!ss };
   }) };
 });
+
+// Mesures et tests. ex = exercice dont les séances alimentent aussi la courbe ; low = le plus petit est le meilleur
+export const TESTS = [
+  { k: 'poids', name: 'Poids', unit: 'kg', d: 1 },
+  { k: 'detente', name: 'Détente sur place', unit: 'cm', d: 0, ex: 'countermovement-jump', m: 'cm', how: 'Trois essais bien reposés, garde le meilleur.' },
+  { k: 'attaque', name: 'Hauteur d’attaque', unit: 'cm', d: 0, ex: 'saut-d-attaque-avec-elan', m: 'cm', how: 'Élan complet, note la hauteur touchée au mur.' },
+  { k: 'contre', name: 'Hauteur de contre', unit: 'cm', d: 0, ex: 'saut-de-contre', m: 'cm', how: 'Sans élan, mains hautes, note la hauteur touchée.' },
+  { k: 'longueur', name: 'Saut en longueur', unit: 'cm', d: 0, ex: 'saut-en-longueur-sans-elan', m: 'cm', how: 'Pieds joints, mesure jusqu’au talon le plus proche du départ.' },
+  { k: 'sprint10', name: 'Sprint 10 mètres', unit: 's', d: 2, low: true, ex: 'sprint-10-metres', m: 'tm', how: 'Filme ton départ et ton arrivée, ou fais-toi chronométrer.' },
+  { k: 'sprint20', name: 'Sprint 20 mètres', unit: 's', d: 2, low: true, ex: 'sprint-20-metres', m: 'tm', how: 'Filme ton départ et ton arrivée, ou fais-toi chronométrer.' },
+  { k: 'navette', name: 'Navette 5-10-5', unit: 's', d: 2, low: true, ex: 'navette-5-10-5', m: 'tm', how: 'Teste toujours en partant du même côté.' },
+  { k: 'tractions', name: 'Tractions max', unit: 'reps', d: 0, ex: 'tractions-pronation', m: 'reps', how: 'Pronation, bras tendus en bas, sans élan.' },
+];

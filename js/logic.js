@@ -1,0 +1,126 @@
+// Calculs purs : dates, unités, records, enchaînement des séries. Aucun accès au DOM.
+export const DAY = 864e5;
+const p2 = n => String(n).padStart(2, '0');
+export const dkey = d => { d = new Date(d); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+export const kdate = k => { const [y, m, d] = k.split('-'); return new Date(+y, m - 1, +d); };
+export const addDays = (k, n) => { const d = kdate(k); d.setDate(d.getDate() + n); return dkey(d); };
+export const monday = k => addDays(k, -((kdate(k).getDay() + 6) % 7));
+
+export const nf = (n, d = 1) => (Math.round(n * 10 ** d) / 10 ** d).toLocaleString('fr-FR', { maximumFractionDigits: d });
+export const num = s => { const n = parseFloat(String(s).replace(',', '.').replace(/\s/g, '')); return isFinite(n) ? n : 0; };
+export const clock = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h ? `${h}:${p2(m)}:${p2(s % 60)}` : `${m}:${p2(s % 60)}`; };
+export const dur = min => min < 60 ? `${Math.max(1, Math.round(min))} min` : `${Math.floor(Math.round(min) / 60)} h ${p2(Math.round(min) % 60)}`;
+
+// a = charge, lest ou distance ; b = répétitions ou secondes
+export const hasA = t => ['kg', 'pc', 'secl', 'cm'].includes(t);
+export const isSec = t => t === 'sec' || t === 'secl';
+export const unitA = t => t === 'cm' ? 'cm' : 'kg';
+export const labelA = t => ({ kg: 'Charge (kg)', pc: 'Lest (kg)', secl: 'Charge (kg)', cm: 'Mesure (cm)' }[t]);
+
+export function fmtSet(t, s) {
+  const b = isSec(t) ? (s.b >= 60 ? clock(s.b) : `${nf(s.b)} s`) : nf(s.b, 0);
+  if (t === 'kg') return s.a ? `${nf(s.a, 2)} kg × ${b}` : `${b} reps`;
+  if (t === 'cm') return s.a ? `${nf(s.a)} cm × ${b}` : `${b} sauts`;
+  const lest = hasA(t) && s.a ? ` +${nf(s.a, 2)} kg` : '';
+  return isSec(t) ? b + lest : `${b} reps${lest}`;
+}
+export const fmtTarget = (t, i) => {
+  const r = i.lo === i.hi || !i.hi ? `${i.lo}` : `${i.lo} à ${i.hi}`;
+  return `${i.sets.length ?? i.sets} × ${r}${isSec(t) ? ' s' : ''}`;
+};
+
+// Formule d'Epley, peu fiable au-delà de 12 répétitions
+export const e1rm = s => s.b < 1 || s.b > 12 || !s.a ? 0 : s.b === 1 ? s.a : s.a * (1 + s.b / 30);
+const work = sets => sets.filter(s => !s.k);
+
+export const METRICS = {
+  e1: { name: '1RM estimé', unit: 'kg', f: ss => Math.max(0, ...ss.map(e1rm)) },
+  max: { name: 'Charge max', unit: 'kg', f: ss => Math.max(0, ...ss.map(s => s.a)) },
+  lest: { name: 'Lest max', unit: 'kg', f: ss => Math.max(0, ...ss.map(s => s.a)) },
+  vol: { name: 'Volume', unit: 'kg', f: ss => ss.reduce((n, s) => n + s.a * s.b, 0) },
+  cm: { name: 'Meilleure mesure', unit: 'cm', f: ss => Math.max(0, ...ss.map(s => s.a)) },
+  reps: { name: 'Reps max', unit: 'reps', f: ss => Math.max(0, ...ss.map(s => s.b)) },
+  tot: { name: 'Reps totales', unit: 'reps', f: ss => ss.reduce((n, s) => n + s.b, 0) },
+  sec: { name: 'Meilleur temps', unit: 's', f: ss => Math.max(0, ...ss.map(s => s.b)) },
+  tsec: { name: 'Temps total', unit: 's', f: ss => ss.reduce((n, s) => n + s.b, 0) },
+};
+export const metricsOf = t => ({ kg: ['e1', 'max', 'vol'], pc: ['reps', 'lest', 'tot'], rep: ['reps', 'tot'], sec: ['sec', 'tsec'], secl: ['sec', 'max', 'tsec'], cm: ['cm', 'tot'] }[t]);
+
+// Toutes les fois où un exercice a été fait, de la plus ancienne à la plus récente
+export function historyOf(logs, ex, before = Infinity) {
+  const out = [];
+  for (const l of logs) if (l.t < before) {
+    const sets = l.items.filter(i => i.ex === ex).flatMap(i => i.sets);
+    if (work(sets).length) out.push({ t: l.t, log: l.id, sets, work: work(sets) });
+  }
+  return out.sort((x, y) => x.t - y.t);
+}
+// Mesure affichée par défaut : la première qui couvre le plus de séances
+export const mainMetric = (t, hist) => metricsOf(t).map(m => [m, series(hist, m).length]).reduce((a, b) => b[1] > a[1] ? b : a, [undefined, 0])[0];
+export const series = (hist, m) => hist.map(h => ({ t: h.t, v: METRICS[m].f(h.work) })).filter(p => p.v > 0);
+
+// Records battus dans une séance, par rapport à tout ce qui la précède
+export function recordsIn(logs, log, exo) {
+  const out = [];
+  for (const ex of new Set(log.items.map(i => i.ex))) {
+    const e = exo(ex);
+    if (!e || e.cat === 'mob' || e.cat === 'prev') continue;
+    const prev = historyOf(logs.filter(l => l.id !== log.id), ex, log.t).flatMap(h => h.work);
+    if (!prev.length) continue;
+    const now = work(log.items.filter(i => i.ex === ex).flatMap(i => i.sets));
+    for (const m of metricsOf(e.type)) {
+      if (['vol', 'tot', 'tsec'].includes(m)) continue;
+      const a = METRICS[m].f(prev), b = METRICS[m].f(now);
+      if (b > a + 1e-6 && a > 0) out.push({ ex, m, from: a, to: b });
+    }
+  }
+  return out;
+}
+
+export const volume = (log, exo) => log.items.reduce((n, i) => {
+  const t = exo(i.ex)?.type;
+  return t === 'kg' || t === 'pc' ? n + work(i.sets).reduce((m, s) => m + s.a * s.b, 0) : n;
+}, 0);
+export const countSets = log => log.items.reduce((n, i) => n + work(i.sets).length, 0);
+export const estimate = items => items.reduce((n, i) => n + (i.sets.length ?? i.sets) * (40 + (i.ss ? 0 : i.rest)), 0) / 60;
+
+// Conseil de progression : toutes les séries de travail ont atteint le haut de la fourchette
+export function advice(type, target, last, step = 2.5) {
+  if (!last || !['kg', 'pc'].includes(type) || !target.hi) return null;
+  const w = last.work, top = Math.max(...w.map(s => s.a));
+  if (w.length < Math.min(target.n, 2) || !w.every(s => s.a === top && s.b >= target.hi)) return null;
+  return type === 'kg' && !top ? null : top + step;
+}
+
+// Après validation d'une série : où aller et faut-il se reposer ?
+export function nextStep(items, i) {
+  let a = i, b = i;
+  while (a > 0 && items[a - 1].ss) a--;
+  while (items[b].ss && b < items.length - 1) b++;
+  const done = k => items[k].sets.filter(s => s.ok).length;
+  const open = k => items[k].sets.some(s => !s.ok);
+  const grp = []; for (let k = a; k <= b; k++) if (open(k)) grp.push(k);
+  if (grp.length) {
+    const min = Math.min(...grp.map(done));
+    const j = grp.find(k => done(k) === min);
+    return { i: j, rest: !(j > i && done(j) < done(i)) };
+  }
+  for (let n = 1; n < items.length; n++) { const k = (i + n) % items.length; if (open(k)) return { i: k, rest: true }; }
+  return { i, rest: false, end: true };
+}
+
+export function skillStep(skill, logs, manual) {
+  const ok = skill.steps.map(([ex, n, g], k) => manual[skill.id + k] ??
+    logs.some(l => work(l.items.filter(i => i.ex === ex).flatMap(i => i.sets)).filter(s => s.b >= g).length >= n));
+  const cur = ok.findIndex(x => !x);
+  return { ok, cur: cur < 0 ? skill.steps.length : cur };
+}
+
+// Semaines consécutives avec au moins une séance ; la semaine en cours ne casse pas la suite
+export function streak(logs, today) {
+  const w = new Set(logs.map(l => monday(dkey(l.t))));
+  let k = monday(today), n = 0;
+  if (!w.has(k)) k = addDays(k, -7);
+  while (w.has(k)) { n++; k = addDays(k, -7); }
+  return n;
+}

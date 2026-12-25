@@ -1,0 +1,1 @@
+{"name":"elan","private":true,"type":"module","scripts":{"build":"node tools/build-sw.mjs","test":"node --test"}}

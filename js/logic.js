@@ -60,7 +60,7 @@ export function historyOf(logs, ex, before = Infinity) {
   const out = [];
   for (const l of logs) if (l.t < before) {
     const sets = l.items.filter(i => i.ex === ex).flatMap(i => i.sets);
-    if (work(sets).length) out.push({ t: l.t, log: l.id, sets, work: work(sets) });
+    if (work(sets).length) out.push({ t: l.t, log: l.id, circ: !!l.circ, sets, work: work(sets) });
   }
   return out.sort((x, y) => x.t - y.t);
 }
@@ -171,3 +171,57 @@ export function warmup(w, bar = 0, step = 2.5) {
   }
   return out;
 }
+
+// Recherche en français ou en anglais : « pull up », « pullups » et « tractions » trouvent les mêmes exercices.
+// Renvoie 0 (nom exact), 1 (début du nom), 2 (mots trouvés) ou -1.
+export function searchRank(names, extra, q) {
+  const all = names.join('-') + '-' + extra, flat = all.replace(/-/g, ''), one = q.replace(/s$/, '');
+  if (names.includes(q) || names.includes(one)) return 0;
+  if (names.some(n => n.startsWith(one))) return 1;
+  return q.split('-').every(w => all.includes(w) || (w.length > 3 && all.includes(w.replace(/s$/, '')))) || (one.length > 3 && flat.includes(one.replace(/-/g, ''))) ? 2 : -1;
+}
+
+// Circuits chronométrés. Un tour = tous les exercices de la liste une fois.
+export const CIRC = {
+  emom: { name: 'EMOM', rounds: 10, on: 60, off: 0, pause: 0 },
+  tab: { name: 'Tabata', rounds: 8, on: 20, off: 10, pause: 0 },
+  tours: { name: 'Circuit', rounds: 3, on: 40, off: 20, pause: 60 },
+};
+export const PREP = 10;
+// i et r désignent l'exercice et le tour en cours, ou ceux qui arrivent pendant un repos
+export function circSteps(c, n) {
+  const out = [{ k: 'prep', i: 0, r: 1, dur: PREP }];
+  for (let r = 1; r <= c.rounds; r++) for (let i = 0; i < n; i++) {
+    out.push({ k: 'work', i, r, dur: c.on });
+    const last = i === n - 1; if (last && r === c.rounds) break;
+    const dur = last && c.pause ? c.pause : c.off;
+    if (dur) out.push({ k: last && c.pause ? 'pause' : 'rest', i: last ? 0 : i + 1, r: last ? r + 1 : r, dur });
+  }
+  let t = 0; for (const s of out) { s.from = t; t += s.dur; }
+  return out;
+}
+export const circLen = (c, n) => n ? circSteps(c, n).reduce((t, s) => t + s.dur, 0) - PREP : 0;
+export function circAt(steps, el) {
+  const n = steps.findIndex(s => el < s.from + s.dur);
+  return n < 0 ? { n: steps.length, end: true, left: 0 } : { n, left: steps[n].from + steps[n].dur - el };
+}
+// Tours faits pour chaque exercice ; un effort interrompu compte à partir de la moitié
+export function circDone(steps, el, count, skipped = []) {
+  const out = Array(count).fill(0);
+  steps.forEach((s, n) => { if (s.k === 'work' && !skipped.includes(n) && el >= s.from + s.dur / 2) out[s.i]++; });
+  return out;
+}
+
+export function weekReview(logs, events, plan, wk) {
+  const end = addDays(wk, 7), inW = d => d >= wk && d < end, ps = plan.filter(p => inW(p.date));
+  const ls = logs.filter(l => inW(dkey(l.t))).sort((a, b) => a.t - b.t), vs = events.filter(e => e.feel && inW(e.date));
+  return { logs: ls, volley: vs, planned: ps.length, done: ps.filter(p => p.log).length, min: [...ls, ...vs].reduce((n, x) => n + x.min, 0) };
+}
+// Un entraînement ou un match terminé (ou sans horaire, le jour même) et pas encore noté
+export function toRate(e, now) {
+  if (e.feel || e.date > dkey(now) || e.date < addDays(dkey(now), -2)) return false;
+  if (e.date < dkey(now) || !e.h) return true;
+  const [h, m] = e.h.split(':'), d = kdate(e.date); d.setHours(+h, +m + e.min); return now >= +d;
+}
+// Séries d'une séance, regroupées quand la charge ne change pas : 75 kg × 9, 8, 8
+export const fmtSets = (t, sets) => (t === 'kg' || t === 'cm') && sets.length > 1 && sets[0].a && sets.every(s => s.a === sets[0].a) ? `${nf(sets[0].a, 2)} ${unitA(t)} × ${sets.map(s => nf(s.b, 0)).join(', ')}` : sets.map(s => fmtSet(t, s)).join(', ');

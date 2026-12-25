@@ -1,20 +1,27 @@
 // État de l'appli, gardé dans le navigateur.
 import { EXOS, TEMPLATES } from './exos.js';
-import { addDays, dkey, kdate, monday } from './logic.js';
+import { CIRC, addDays, dkey, kdate, monday } from './logic.js';
 
 const KEY = 'elan.v1';
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const fresh = () => ({
   v: 1, tpls: structuredClone(TEMPLATES), logs: [], plan: [], custom: [], skills: {}, live: null,
-  events: [], season: null, meas: [], ex: {}, // volley, mesures et tests, réglages par exercice
+  events: [], season: null, meas: [], ex: {}, // volley, mesures et tests, réglages par exercice (note, barre, favori)
+  tv: 2, // version des séances modèles
   set: { sound: true, vib: true, step: 2.5, equip: null, bar: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], reach: 0, team: '' }, saved: 0,
 });
+// Complète un état plus ancien ; les séances modèles ajoutées depuis n'arrivent qu'une fois
+function load(o) {
+  const s = { ...fresh(), ...o, set: { ...fresh().set, ...o.set } };
+  if (!o.tv) s.tpls = [...s.tpls, ...structuredClone(TEMPLATES).filter(t => t.circ && !s.tpls.some(x => x.id === t.id))];
+  return s;
+}
 export let S = fresh();
 export let durable = true;
 let raw = null;
 try { raw = localStorage.getItem(KEY); } catch { durable = false; }
 export let broken = false;
-if (raw) try { const o = JSON.parse(raw); S = { ...fresh(), ...o, set: { ...fresh().set, ...o.set } }; } catch {
+if (raw) try { S = load(JSON.parse(raw)); } catch {
   broken = true; // on garde une copie avant de repartir de zéro
   try { localStorage.setItem(KEY + '.abime', raw); } catch {}
 }
@@ -24,7 +31,7 @@ export const onSaveFail = f => { onFail = f; };
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); durable = true; } catch { if (durable) onFail(); durable = false; }
 }
-export function replaceState(o) { S = { ...fresh(), ...o, set: { ...fresh().set, ...o.set } }; save(); }
+export function replaceState(o) { S = load(o); save(); }
 export const snapshot = () => JSON.stringify(S);
 
 const base = new Map(EXOS.map(e => [e.id, e]));
@@ -36,9 +43,10 @@ export const isBackup = o => {
   const arr = x => Array.isArray(x), str = x => typeof x === 'string', set = s => s && typeof s.a === 'number' && typeof s.b === 'number';
   const day = d => /^\d{4}-\d\d-\d\d$/.test(d);
   const id = x => str(x) && /^[a-z0-9-]+$/.test(x);
+  const circ = c => c === undefined || (!!c && Object.hasOwn(CIRC, c.m) && [c.rounds, c.on, c.off, c.pause].every(n => Number.isInteger(n) && n >= 0 && n <= 600) && c.rounds > 0 && c.on > 0);
   return !!o && o.v === 1 && arr(o.tpls) && arr(o.logs) && arr(o.plan) && arr(o.custom) &&
-    o.tpls.every(t => id(t.id) && str(t.name) && arr(t.items) && t.items.every(i => id(i.ex) && [i.sets, i.lo, i.hi, i.rest].every(n => typeof n === 'number'))) &&
-    o.logs.every(l => id(l.id) && str(l.name) && typeof l.t === 'number' && arr(l.items) && l.items.every(i => id(i.ex) && arr(i.sets) && i.sets.every(set))) &&
+    o.tpls.every(t => id(t.id) && circ(t.circ) && str(t.name) && arr(t.items) && t.items.every(i => id(i.ex) && [i.sets, i.lo, i.hi, i.rest].every(n => typeof n === 'number'))) &&
+    o.logs.every(l => id(l.id) && circ(l.circ) && str(l.name) && typeof l.t === 'number' && arr(l.items) && l.items.every(i => id(i.ex) && arr(i.sets) && i.sets.every(set))) &&
     o.plan.every(p => id(p.id) && /^\d{4}-\d\d-\d\d$/.test(p.date)) &&
     o.custom.every(e => id(e.id) && str(e.name) && str(e.group) && arr(e.equip) && e.equip.every(id) && ['kg', 'pc', 'rep', 'sec', 'secl', 'cm', 'cht'].includes(e.type)) &&
     (o.events ?? []).every(e => id(e.id) && day(e.date) && ['entr', 'match'].includes(e.kind) && typeof e.min === 'number' && typeof e.feel === 'number') &&

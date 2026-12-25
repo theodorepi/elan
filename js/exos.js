@@ -4,6 +4,8 @@
 // Un « / » après la mesure signifie « par côté ».
 // L'identifiant vient du nom : ne pas renommer un exercice sans fixer l'ancien identifiant avec « #ancien-id » en fin de nom.
 
+import { EN } from './en.js';
+
 export const CATS = {
   muscu: 'Muscu',
   cali: 'Calisthénie',
@@ -348,7 +350,7 @@ export const EXOS = Object.entries(RAW).flatMap(([cat, txt]) => txt.trim().split
   const [n, group, eq, t, cue] = l.split('|');
   const [name, id] = n.split('#');
   const key = id || slug(name);
-  return { id: key, bw: BODY.has(key), bar: t[0] === 'k' && eq.split('+').includes('barre') && !ONE_END.has(key), name, cat, group, equip: eq ? eq.split('+') : [], type: t.replace('/', ''), uni: t.endsWith('/'), cue };
+  return { id: key, bw: BODY.has(key), bar: t[0] === 'k' && eq.split('+').includes('barre') && !ONE_END.has(key), name, cat, group, equip: eq ? eq.split('+') : [], type: t.replace('/', ''), uni: t.endsWith('/'), cue, en: (EN[key] || '').split(' / ')[0], alt: EN[key] };
 }));
 
 // Figures : étapes = exercice, séries × objectif (reps ou secondes)
@@ -438,12 +440,27 @@ nordic-curl|3x4-6|90
 planche-copenhague|3x15-25|45
 squat-espagnol|3x30-45|60
 mollets-excentriques|3x10-12|45
-gainage-lateral|2x30-45|30`;
+gainage-lateral|2x30-45|30
+= emom|EMOM calisthénie|cali|emom,5,60,0,0
+tractions-pronation|1x5-5|0
+pompes|1x12-12|0
+squat-au-poids-du-corps|1x15-15|0
+= tabata|Tabata gainage|prev|tab,2,20,10,0
+gainage-planche|1x20-20|0
+hollow-hold|1x20-20|0
+gainage-lateral|1x20-20|0
+marche-de-l-ours|1x20-20|0
+= circexplo|Circuit explosif|explo|tours,3,30,30,90
+sauts-groupes|1x8-8|0
+pompes-claquees|1x6-6|0
+bonds-lateraux|1x8-8|0
+lancer-de-medecine-ball-au-sol|1x8-8|0
+montee-sur-box-explosive|1x6-6|0`;
 
 export const TEMPLATES = TPL.trim().split('\n= ').map(b => {
   const [h, ...ls] = b.replace(/^= /, '').split('\n');
-  const [id, name, cat] = h.split('|');
-  return { id, name, cat, items: ls.map(l => {
+  const [id, name, cat, c] = h.split('|'), [m, rounds, on, off, pause] = (c || '').split(',');
+  return { id, name, cat, ...(c && { circ: { m, rounds: +rounds, on: +on, off: +off, pause: +pause } }), items: ls.map(l => {
     const [ex, s, rest, ss] = l.split('|');
     const [, n, lo, hi] = s.match(/(\d+)x(\d+)-(\d+)/);
     return { ex, sets: +n, lo: +lo, hi: +hi, rest: +rest, ss: !!ss };

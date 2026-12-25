@@ -1,5 +1,6 @@
 import { CATS, EQUIP, SKILLS, TEMPLATES, TESTS, slug } from './exos.js';
 import * as L from './logic.js';
+import * as M from './matchs.js';
 import * as C from './charts.js';
 import * as store from './store.js';
 import { S, save, uid, exo, tpl } from './store.js';
@@ -35,21 +36,26 @@ let sheetFn = null, undoSnap = null, toastT;
 const drawSheet = () => { const y = sheet.scrollTop; sheet.innerHTML = sheetFn(); sheet.scrollTop = y; };
 const open = f => { sheetFn = f; drawSheet(); sheet.scrollTop = 0; if (!sheet.open) sheet.showModal(); };
 const close = () => sheet.open && sheet.close();
+sheet.addEventListener('close', () => render());
 sheet.addEventListener('click', e => { if (e.target === sheet) close(); });
 const head = t => `<header class="sh"><h2>${t}</h2>${ico('close', 'x', 'Fermer')}</header>`;
 function toast(msg, act = '') {
   clearTimeout(toastT); toastEl.innerHTML = `<span>${msg}</span>${act}`; toastEl.hidden = false;
   toastT = setTimeout(() => { toastEl.hidden = true; }, act ? 7000 : 3000);
 }
+// Message à l'intérieur d'une fenêtre ouverte
+const toastIn = m => { const p = sheet.querySelector('#zn'); if (p) { p.textContent = m; p.setAttribute('role', 'alert'); } };
 const undoable = (msg, f) => { undoSnap = store.snapshot(); f(); save(); render(); toast(msg, '<button data-a="undo">Annuler</button>'); };
 
 // ---------- Accueil
 const EV = { entr: 'Entraînement volley', match: 'Match' };
+const evName = e => e.kind === 'match' && e.opp ? `Match : ${e.opp}` : EV[e.kind];
+const evInfo = e => [e.h, e.home === true ? 'à domicile' : e.home === false ? 'à l’extérieur' : ''].filter(Boolean).join(', ');
 const dayItems = k => {
   const linked = new Set(S.plan.map(p => p.log).filter(Boolean));
   return [
     ...S.plan.filter(p => p.date === k && tpl(p.tpl)).map(p => ({ p, name: tpl(p.tpl).name, done: p.log, late: !p.log && k < today() })),
-    ...S.events.filter(e => e.date === k).map(e => ({ e, name: EV[e.kind], done: e.feel, late: !e.feel && k < today() })),
+    ...S.events.filter(e => e.date === k).map(e => ({ e, name: evName(e), done: e.feel, late: !e.feel && k < today() })),
     ...S.logs.filter(l => dkey(l.t) === k && !linked.has(l.id)).map(l => ({ name: l.name, done: l.id })),
   ];
 };
@@ -64,20 +70,21 @@ function vHome() {
   let hero;
   if (S.live) hero = `<p>Séance en cours</p><h2>${esc(S.live.name)}</h2><p>${pl(S.live.items.flatMap(i => i.sets).filter(s => s.ok).length, 'série validée', 'séries validées')}</p>${btn('go', 'Reprendre', 'go', 'data-to="live"')}`;
   else if (next[0]) { const t = tpl(next[0].p.tpl); hero = `<p>Au programme</p><h2>${esc(t.name)}</h2><p>${summary(t)}</p>${btn('start', 'Commencer', 'go', `data-id="${t.id}" data-plan="${next[0].p.id}"`)}`; }
-  else if (games.some(g => !g.done)) { const { e } = games.find(g => !g.done); hero = `<p>Aujourd'hui</p><h2>${EV[e.kind]}</h2><p>${L.dur(e.min)} prévues</p>${btn('ev', 'Noter le ressenti', 'go', `data-id="${e.id}"`)}`; }
+  else if (games.some(g => !g.done)) { const { e } = games.find(g => !g.done); hero = `<p>Aujourd'hui</p><h2>${EV[e.kind]}</h2><p>${esc([e.opp && `Contre ${e.opp}`, evInfo(e) || L.dur(e.min)].filter(Boolean).join(' · '))}</p>${btn('ev', 'Noter le ressenti', 'go', `data-id="${e.id}"`)}`; }
   else if (items.some(i => i.done && !i.e)) hero = `<p>Aujourd'hui</p><h2>Séance faite</h2><p>${up ? `Prochaine : ${esc(tpl(up.tpl).name)}, ${fdate(up.date, { weekday: 'long' })}` : 'Rien d’autre de prévu'}</p>${btn('go', 'Voir le bilan', 'go', `data-to="bilan-${items.find(i => i.done && !i.e).done}"`)}`;
   else hero = `<p>Rien de prévu</p><h2>On s'entraîne ?</h2><p>${up ? `Prochaine : ${esc(tpl(up.tpl).name)}, ${fdate(up.date, { weekday: 'long' })}` : 'Choisis une séance et lance-toi'}</p>${btn('choose', 'Choisir une séance', 'go')}`;
-  const more = next.slice(S.live ? 0 : 1);
+  const more = next.slice(S.live ? 0 : 1), mt = S.events.filter(e => e.kind === 'match' && e.date > k).sort((a, b) => a.date < b.date ? -1 : 1)[0], jm = mt && Math.round((kdate(mt.date) - kdate(k)) / L.DAY);
   return top(cap(fdate(k)), ico('go', 'gear', 'Réglages', 'data-to="reglages"')) + demoBar() +
     `<section class="hero">${ball}<div>${hero}</div></section>
     ${games.length && (S.live || next[0] || games.every(g => g.done)) ? `<div class="ev">${games.map(evBtn).join('')}</div>` : ''}
     ${more.length ? `<ul class="rows">${more.map(i => `<li><button data-a="plan" data-id="${i.p.id}"><b>${esc(i.name)}</b><span>Aussi prévue aujourd'hui</span></button></li>`).join('')}</ul>` : ''}
     <section><div class="week">${week.map(d => { const it = dayItems(d); return `<button data-a="day" data-k="${d}" class="${d === k ? 'now' : ''}" aria-label="${fdate(d)}, ${it.length ? it.map(i => esc(i.name)).join(', ') : 'rien'}"><span>${fdate(d, { weekday: 'narrow' })}</span><b>${kdate(d).getDate()}</b><span class="dots">${dots(it)}</span></button>`; }).join('')}</div></section>
     <section class="figs"><div><b>${n}</b><span>${n < 2 ? 'séance' : 'séances'} cette semaine</span></div><div><b>${st}</b><span>${st < 2 ? 'semaine' : 'semaines'} d'affilée</span></div></section>
+    ${mt ? `<section><h2>Prochain match</h2><ul class="rows"><li><button data-a="ev" data-id="${mt.id}"><b>${esc(mt.opp || 'Match')}</b><span>${esc([cap(fdate(mt.date)), evInfo(mt)].filter(Boolean).join(', '))}</span><em>${jm === 1 ? 'Demain' : `Dans ${jm} jours`}</em></button></li></ul></section>` : ''}
     ${last ? `<section><h2>Dernier bilan</h2><ul class="rows">${logRow(last)}</ul></section>` : ''}
     <div class="two">${btn('choose', 'Autre séance', 'soft')}${btn('free', 'Séance libre', 'soft')}</div>`;
 }
-const dots = it => it.slice(0, 3).map(i => `<i class="${i.e ? 'vol' : i.done ? 'done' : i.late ? 'late' : 'todo'}"></i>`).join('');
+const dots = it => it.slice(0, 3).map(i => `<i class="${i.e ? i.e.kind === 'match' ? 'gm' : 'vol' : i.done ? 'done' : i.late ? 'late' : 'todo'}"></i>`).join('');
 const logRow = l => { const r = L.recordsIn(S.logs, l, exo).length; return `<li><button data-a="go" data-to="bilan-${l.id}"><b>${esc(l.name)}</b><span>${cap(fdate(dkey(l.t), { weekday: 'short', day: 'numeric', month: 'short' }))} · ${L.dur(l.min)} · ${pl(L.countSets(l), 'série')}</span>${r ? `<em>${pl(r, 'record')}</em>` : ''}${ic('right')}</button></li>`; };
 
 // ---------- Séances, exercices, figures
@@ -165,11 +172,11 @@ function vPlan() {
   const k = today(), wk = monday(ref), first = ref.slice(0, 8) + '01', m0 = monday(first);
   const title = mode === 'sem' ? `${fdate(wk, { day: 'numeric', month: 'short' })} au ${fdate(addDays(wk, 6), { day: 'numeric', month: 'short' })}` : cap(fdate(first, { month: 'long', year: 'numeric' }));
   const nW = Math.ceil(((kdate(first).getDay() + 6) % 7 + new Date(+ref.slice(0, 4), +ref.slice(5, 7), 0).getDate()) / 7);
-  return top('Planning', ico('planOn', 'plus', 'Planifier une séance', `data-k="${k}"`)) + seg('mode', mode, [['sem', 'Semaine'], ['mois', 'Mois']]) +
+  return top('Planning', ico('planOn', 'plus', 'Planifier une séance', `data-k="${k}"`)) + seg('mode', mode, [['sem', 'Semaine'], ['mois', 'Mois'], ['saison', 'Saison']]) + (mode === 'saison' ? vSeason() :
     `<div class="pager">${ico('page', 'left', 'Précédent', 'data-d="-1"')}<button class="lk" data-a="now">${title}</button>${ico('page', 'right', 'Suivant', 'data-d="1"')}</div>` +
     (mode === 'sem' ? `<ul class="days">${Array.from({ length: 7 }, (_, i) => addDays(wk, i)).map(d => `<li class="${d === k ? 'now' : ''}"><div class="dt"><span>${fdate(d, { weekday: 'short' })}</span><b>${kdate(d).getDate()}</b></div><div class="ev">${dayItems(d).map(evBtn).join('')}${clash(d) ? `<p class="sub">Grosse séance jambes ${clash(d)}</p>` : ''}</div>${ico('planOn', 'plus', `Planifier le ${fdate(d)}`, `data-k="${d}"`)}</li>`).join('')}</ul>${loadBox(wk)}`
       : `<div class="month">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span>${x}</span>`).join('')}${Array.from({ length: nW * 7 }, (_, i) => addDays(m0, i)).map(d => { const it = dayItems(d); return `<button data-a="day" data-k="${d}" class="${d.slice(0, 7) === ref.slice(0, 7) ? '' : 'out'} ${d === k ? 'now' : ''}" aria-label="${fdate(d)}, ${pl(it.length, 'séance')}"><b>${kdate(d).getDate()}</b><span>${dots(it)}</span></button>`; }).join('')}</div>
-      <p class="key"><i class="done"></i>Faite<i class="todo"></i>Prévue<i class="late"></i>Manquée<i class="vol"></i>Volley</p>`);
+      <p class="key"><i class="done"></i>Faite<i class="todo"></i>Prévue<i class="late"></i>Manquée<i class="vol"></i>Volley<i class="gm"></i>Match</p>`));
 }
 // Séance jambes prévue le jour ou la veille d'un match
 const clash = d => {
@@ -183,18 +190,52 @@ const loadBox = wk => {
     <div class="split" aria-hidden="true">${vol ? `<i class="v" style="flex:${vol}"></i>` : ''}${gym ? `<i class="g" style="flex:${gym}"></i>` : ''}</div><p class="key"><i class="vol"></i>Volley ${nf(vol, 0)}<i class="done"></i>Séances ${nf(gym, 0)}</p>
     ${r > 1.3 ? `<p>C'est nettement plus que d'habitude (+${nf((r - 1) * 100, 0)} %).</p>` : ''}<p class="sub">Durée en minutes multipliée par l'effort ressenti sur 10. Une séance sans ressenti compte comme « Soutenu ».</p></section>`;
 };
-const evBtn = i => i.e ? `<button class="volley" data-a="ev" data-id="${i.e.id}">${i.done ? ic('check') : ''}<b>${i.name}</b><span>${i.done ? L.dur(i.e.min) : i.late ? 'À noter' : L.dur(i.e.min)}</span></button>` : `<button class="${i.done ? 'done' : i.late ? 'late' : ''}" ${i.done ? `data-a="go" data-to="bilan-${i.done}"` : `data-a="plan" data-id="${i.p.id}"`}>${i.done ? ic('check') : ''}<b>${esc(i.name)}</b>${i.late ? '<span>Manquée</span>' : ''}</button>`;
+const evBtn = i => i.e ? `<button class="volley" data-a="ev" data-id="${i.e.id}">${i.done ? ic('check') : ''}<b>${esc(i.name)}</b><span>${i.e.res && i.done ? esc(i.e.res) : i.late ? 'À noter' : esc(i.e.h || L.dur(i.e.min))}</span></button>` : `<button class="${i.done ? 'done' : i.late ? 'late' : ''}" ${i.done ? `data-a="go" data-to="bilan-${i.done}"` : `data-a="plan" data-id="${i.p.id}"`}>${i.done ? ic('check') : ''}<b>${esc(i.name)}</b>${i.late ? '<span>Manquée</span>' : ''}</button>`;
 const daySheet = k => () => head(cap(fdate(k))) + `<div class="ev">${dayItems(k).map(evBtn).join('') || '<p class="sub">Rien de prévu.</p>'}</div><div class="bar">${btn('planOn', 'Planifier une séance', 'main', `data-k="${k}"`)}</div>`;
 let Q = null;
-const planSheet = () => head('Planifier') + `${seg('pkind', Q.kind, [['', 'Séance'], ['entr', 'Volley'], ['match', 'Match']])}${Q.kind ? `<label class="fld">Durée (min)<input id="pmin" inputmode="numeric" data-i="pmin" value="${Q.min}"></label>` : `<label class="fld">Séance<select id="ptpl" data-c="ptpl">${S.tpls.map(t => `<option value="${t.id}" ${t.id === Q.tpl ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>`}
+const planSheet = () => head('Planifier') + `${seg('pkind', Q.kind, [['', 'Séance'], ['entr', 'Volley'], ['match', 'Match']])}${Q.kind ? `${Q.kind === 'match' ? `<label class="fld">Adversaire<input id="popp" data-i="popp" value="${esc(Q.opp)}" autocomplete="off"></label>` : ''}<div class="two"><label class="fld">Heure<input type="time" id="ph" data-i="ph" value="${esc(Q.h)}"></label><label class="fld">Durée (min)<input id="pmin" inputmode="numeric" data-i="pmin" value="${Q.min}"></label></div>` : `<label class="fld">Séance<select id="ptpl" data-c="ptpl">${S.tpls.map(t => `<option value="${t.id}" ${t.id === Q.tpl ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>`}
   <label class="fld">Date<input type="date" id="pdate" data-c="pdate" value="${Q.date}"></label>
-  <div class="fld">Répéter chaque semaine${chips('prep', Q.rep, [['1', 'Une seule fois'], ['4', '4 semaines'], ['8', '8 semaines'], ['12', '12 semaines']])}</div>
+  <div class="fld">Répéter chaque semaine${chips('prep', Q.rep, [['1', 'Une seule fois'], ['4', '4 semaines'], ['8', '8 semaines'], ['12', '12 semaines'], ...(S.season && S.season.to > Q.date ? [['s', 'Toute la saison']] : [])])}</div>
   <div class="bar">${btn('planOk', 'Planifier', 'main')}</div>`;
-const evSheet = id => () => { const e = S.events.find(x => x.id === id); return head(EV[e.kind]) + `<p class="sub">${cap(fdate(e.date))}</p>
+const evSheet = id => () => { const e = S.events.find(x => x.id === id); return head(EV[e.kind]) + `<p class="sub">${esc([cap(fdate(e.date)), evInfo(e), e.place].filter(Boolean).join(' · '))}</p>
+  ${e.kind === 'match' ? `<label class="fld">Adversaire<input id="evopp" data-i="evf" data-f="opp" data-id="${id}" value="${esc(e.opp)}" autocomplete="off"></label><div class="two"><label class="fld">Score (nous-eux)<input id="evres" data-i="evf" data-f="res" data-id="${id}" value="${esc(e.res)}" placeholder="3-1" autocomplete="off"></label><label class="fld">Lieu<input id="evpl" data-i="evf" data-f="place" data-id="${id}" value="${esc(e.place)}" autocomplete="off"></label></div>` : ''}
   <div class="fld">Ressenti${feelBar('evFeel', e.feel, `data-id="${id}"`)}</div>
-  <label class="fld">Durée (min)<input id="evmin" inputmode="numeric" data-i="evmin" data-id="${id}" value="${e.min}"></label>
+  <div class="two"><label class="fld">Heure<input type="time" id="evh" data-i="evf" data-f="h" data-id="${id}" value="${esc(e.h)}"></label><label class="fld">Durée (min)<input id="evmin" inputmode="numeric" data-i="evmin" data-id="${id}" value="${e.min}"></label></div>
   <label class="fld">Date<input type="date" id="evd" data-c="evd" data-id="${id}" value="${e.date}"></label>
   <div class="stack">${btn('gearDone', 'Terminé', 'main')}${btn('evDel', 'Supprimer', 'soft', `data-id="${id}"`)}${e.serie && S.events.some(x => x.serie === e.serie && x.date > e.date) ? btn('evDel', 'Supprimer celui-ci et les suivants', 'soft', `data-id="${id}" data-all="1"`) : ''}</div>`; };
+// ---------- Saison de volley
+const JOURS = [[1, 'Lundi'], [2, 'Mardi'], [3, 'Mercredi'], [4, 'Jeudi'], [5, 'Vendredi'], [6, 'Samedi'], [0, 'Dimanche']];
+const dm = d => fdate(d, { day: 'numeric', month: 'short', year: 'numeric' });
+function vSeason() {
+  const k = today(), s = S.season, ms = S.events.filter(e => e.kind === 'match').sort((a, b) => a.date + (a.h || '') < b.date + (b.h || '') ? -1 : 1), left = ms.filter(m => m.date >= k).length;
+  const won = ms.filter(m => m.res && +m.res[0] > +m.res[2]).length, pl0 = ms.filter(m => m.res).length; let mo = '';
+  return `<section><h2>Entraînements</h2>${s ? `<p>${JOURS.filter(([d]) => s.days[d]).map(([d, n]) => `${n}${s.days[d].h ? ` ${esc(s.days[d].h)}` : ''}`).join(', ') || 'Aucun jour choisi'}</p><p class="sub">Du ${dm(s.from)} au ${dm(s.to)}${s.off.length ? `, ${pl(s.off.length, 'coupure')}` : ''}</p>` : '<p class="sub">Choisis tes jours une fois, l’appli remplit le planning jusqu’à la fin de la saison.</p>'}${btn('season', s ? 'Modifier la saison' : 'Préparer ma saison', s ? 'soft' : 'main')}</section>
+    <section><h2>Matchs</h2>${ms.length ? `<div class="figs f3"><div><b>${left}</b><span>à venir</span></div><div><b>${ms.length - left}</b><span>${ms.length - left < 2 ? 'passé' : 'passés'}</span></div>${pl0 ? `<div><b>${won}</b><span>${won < 2 ? 'victoire' : 'victoires'} sur ${pl0}</span></div>` : ''}</div>` : '<p class="sub">Importe le calendrier de la fédération, ou ajoute tes matchs un par un avec le bouton +.</p>'}${btn('imp', ms.length ? 'Mettre à jour le calendrier' : 'Importer le calendrier', ms.length ? 'soft' : 'main')}</section>
+    ${ms.map((m, i) => { const x = m.date.slice(0, 7), h = x === mo ? '' : `${i ? '</ul></section>' : ''}<section><h2>${cap(fdate(x + '-01', { month: 'long', year: 'numeric' }))}</h2><ul class="ms">`; mo = x; return `${h}<li class="${m.date < k ? 'past' : ''}"><button data-a="ev" data-id="${m.id}"><span class="dt"><span>${fdate(m.date, { weekday: 'short' })}</span><b>${kdate(m.date).getDate()}</b></span><span><b>${esc(m.opp || 'Match')}</b><span>${esc([evInfo(m), m.place].filter(Boolean).join(' · ')) || 'Horaire à préciser'}</span></span>${m.res ? `<em>${esc(m.res)}</em>` : ic('right')}</button></li>`; }).join('')}${ms.length ? '</ul></section>' : ''}`;
+}
+let Z = null;
+const seasonSheet = () => head('Ma saison') + `<div class="two"><label class="fld">Début<input type="date" id="zf" data-c="z" data-f="from" value="${Z.from}"></label><label class="fld">Fin<input type="date" id="zt" data-c="z" data-f="to" value="${Z.to}"></label></div>
+  <div class="fld">Jours d'entraînement<div class="wrap jj">${JOURS.map(([d, n]) => `<button data-a="zday" data-d="${d}" aria-pressed="${!!Z.days[d]}" aria-label="${n}">${n.slice(0, 3)}</button>`).join('')}</div></div>
+  ${JOURS.filter(([d]) => Z.days[d]).map(([d, n]) => `<div class="jr"><b>${n}</b><label>Heure<input type="time" id="zh${d}" data-i="zd" data-d="${d}" data-f="h" value="${esc(Z.days[d].h)}"></label><label>Minutes<input id="zm${d}" inputmode="numeric" data-i="zd" data-d="${d}" data-f="min" value="${Z.days[d].min}"></label></div>`).join('')}
+  <div class="fld">Coupures (vacances, trêve)${Z.off.map((o, i) => `<div class="jr"><label>Du<input type="date" id="zof${i}" data-c="zo" data-n="${i}" data-f="from" value="${o.from}"></label><label>Au<input type="date" id="zot${i}" data-c="zo" data-n="${i}" data-f="to" value="${o.to}"></label>${ico('zdel', 'trash', 'Supprimer la coupure', `data-n="${i}"`)}</div>`).join('')}${btn('zadd', 'Ajouter une coupure', 'soft')}</div>
+  <p class="sub" id="zn">${zCount()}</p>
+  <div class="bar">${S.season ? btn('zoff', 'Tout retirer', 'soft') : ''}${btn('zok', 'Remplir le planning', 'main')}</div>`;
+const zDates = () => M.seasonDates(Z, today(), addDays, kdate);
+const zCount = () => Z.from > Z.to ? 'La fin doit venir après le début.' : `${pl(zDates().length, 'entraînement')} à venir.`;
+// Entraînements générés que l'on peut remplacer : à venir, sans ressenti, jamais modifiés à la main
+const auto = e => e.auto && !e.own && !e.feel && e.date >= today();
+let G = null;
+const impSheet = () => head('Calendrier des matchs') + (G.list ? impList() : `<p>Sur le site de la fédération, ouvre le calendrier de ton championnat.</p>
+  <label class="btn main" for="mf">Choisir un fichier CSV ou ICS</label><input type="file" id="mf" class="vh" accept=".csv,.ics,.txt,text/csv,text/calendar,text/plain" data-c="mfile">
+  <label class="fld">Ou colle ici les lignes du calendrier copiées sur la page<textarea id="mtxt" rows="5" data-i="mtxt">${esc(G.txt)}</textarea></label>
+  ${G.err ? `<p role="alert"><b>${G.err}</b></p>` : ''}<div class="bar">${btn('mread', 'Lire le texte', 'soft')}</div>`);
+const impList = () => { const l = M.forTeam(G.list, G.team), on = l.filter(m => !G.no.includes(m.ext)); return `${G.teams.length ? `<label class="fld">Ton équipe<select id="mteam" data-c="mteam">${G.teams.map(t => `<option ${t === G.team ? 'selected' : ''}>${esc(t)}</option>`).join('')}<option value="" ${G.team ? '' : 'selected'}>Tous les matchs</option></select></label>` : ''}
+  <p class="sub">Vérifie les dates et décoche ce que tu ne veux pas.</p><ul class="rows">${l.map(m => `<li><button data-a="mno" data-x="${esc(m.ext)}" aria-pressed="${!G.no.includes(m.ext)}"><b>${esc(m.opp || 'Match')}</b><span>${esc([dm(m.date), evInfo(m), m.res].filter(Boolean).join(' · '))}</span><i class="ck">${ic('check')}</i></button></li>`).join('')}</ul>
+  <div class="bar">${btn('mback', 'Retour', 'soft')}${btn('mok', `Importer (${on.length})`, 'main', on.length ? '' : 'disabled')}</div>`; };
+function readCal(txt) {
+  const list = M.parseMatches(txt); if (!list.length) { G.err = 'Aucun match trouvé. Il faut au moins une date et une équipe par match.'; return drawSheet(); }
+  const ts = M.teams(list); Object.assign(G, { list, teams: ts, team: ts.includes(S.set.team) ? S.set.team : ts[0] || '', no: [], err: '' }); open(impSheet);
+}
 const planMenu = id => () => { const p = S.plan.find(x => x.id === id), t = tpl(p.tpl); return head(esc(t.name)) + `<p class="sub">${cap(fdate(p.date))} · ${summary(t)}</p>
   <label class="fld">Déplacer au<input type="date" id="mv" data-c="mv" data-id="${id}" value="${p.date}"></label>
   <div class="stack">${btn('start', 'Commencer maintenant', 'main', `data-id="${t.id}" data-plan="${id}"`)}${btn('go', 'Voir la séance', 'soft', `data-to="seance-${t.id}"`)}${btn('unplan', 'Retirer du planning', 'soft', `data-id="${id}"`)}${p.serie && S.plan.some(x => x.serie === p.serie && x.date > p.date && !x.log) ? btn('unplan', 'Retirer celle-ci et les suivantes', 'soft', `data-id="${id}" data-all="1"`) : ''}</div>`; };
@@ -390,20 +431,32 @@ const A = {
   mode: d => { mode = d.v; render(); }, now: () => { ref = today(); render(); },
   page: d => { if (mode === 'sem') ref = addDays(ref, 7 * d.d); else { const x = kdate(ref.slice(0, 8) + '01'); x.setMonth(x.getMonth() + +d.d); ref = dkey(x); } render(); },
   day: d => open(daySheet(d.k)), plan: d => open(planMenu(d.id)),
-  planOn: d => { if (!S.tpls.length) return go('seances'); Q = { date: d.k, tpl: S.tpls[0].id, rep: '1', kind: '', min: 120 }; open(planSheet); },
-  planTpl: d => { Q = { date: today(), tpl: d.id, rep: '1', kind: '', min: 120 }; open(planSheet); }, prep: d => { Q.rep = d.v; drawSheet(); },
-  planOk: () => { if (!Q.date) return; const n = +Q.rep, serie = n > 1 ? uid() : undefined; for (let i = 0; i < n; i++) { const date = addDays(Q.date, 7 * i); if (Q.kind) S.events.push({ id: uid(), date, kind: Q.kind, min: Math.max(1, Q.min || 90), feel: 0, serie }); else S.plan.push({ id: uid(), date, tpl: Q.tpl, serie }); } save(); close(); render(); toast(n > 1 ? `Planifié sur ${n} semaines.` : `Planifié ${fdate(Q.date)}.`); },
+  planOn: d => { if (!S.tpls.length) return go('seances'); Q = { date: d.k, tpl: S.tpls[0].id, rep: '1', kind: '', min: 120, h: '', opp: '' }; open(planSheet); },
+  planTpl: d => { Q = { date: today(), tpl: d.id, rep: '1', kind: '', min: 120, h: '', opp: '' }; open(planSheet); }, prep: d => { Q.rep = d.v; drawSheet(); },
+  planOk: () => { if (!Q.date) return; const n = Q.rep === 's' ? Math.floor((kdate(S.season.to) - kdate(Q.date)) / 6048e5 + 1.01) : +Q.rep, serie = n > 1 ? uid() : undefined; for (let i = 0; i < n; i++) { const date = addDays(Q.date, 7 * i); if (Q.kind) S.events.push({ id: uid(), date, kind: Q.kind, min: Math.max(1, Q.min || 90), feel: 0, serie, h: Q.h, ...(Q.kind === 'match' && { opp: Q.opp.trim(), home: null, place: '', res: '' }) }); else S.plan.push({ id: uid(), date, tpl: Q.tpl, serie }); } save(); close(); render(); toast(n > 1 ? `Planifié sur ${n} semaines.` : `Planifié ${fdate(Q.date)}.`); },
   unplan: d => { close(); undoable('Retiré du planning.', () => { const p = S.plan.find(x => x.id === d.id); S.plan = S.plan.filter(x => d.all ? !(x.serie === p.serie && x.date >= p.date && !x.log) : x !== p); }); },
   pkind: d => { Q.kind = d.v; Q.min = d.v === 'match' ? 90 : 120; drawSheet(); },
   ev: d => open(evSheet(d.id)), gearDone: () => { close(); render(); },
   evFeel: d => { const e = S.events.find(x => x.id === d.id); e.feel = e.feel === +d.v ? 0 : +d.v; save(); drawSheet(); render(); },
-  evDel: d => { close(); undoable('Retiré du planning.', () => { const e = S.events.find(x => x.id === d.id); S.events = S.events.filter(x => d.all ? !(x.serie === e.serie && x.date >= e.date) : x !== e); }); },
+  evDel: d => { close(); undoable('Retiré du planning.', () => { const e = S.events.find(x => x.id === d.id); if (e.auto && S.season) (S.season.skip ||= []).push(e.auto); S.events = S.events.filter(x => d.all ? !(x.serie === e.serie && x.date >= e.date) : x !== e); }); },
   measAdd: d => { const v = L.num($('#mval').value), day = $('#mday').value; if (!(v > 0) || !day) { toast('Indique une valeur.'); return $('#mval').focus(); } S.meas = S.meas.filter(m => !(m.k === d.k && m.d === day && d.k === 'poids')); S.meas.push({ id: uid(), k: d.k, d: day, v }); save(); render(); toast('Noté.'); },
   measDel: d => undoable('Mesure supprimée.', () => { S.meas = S.meas.filter(m => m.id !== d.id); }),
   setBar: d => { S.set.bar = +d.v; save(); render(); }, exBar: d => { setX(S.live.items[S.live.cur].ex, { bar: +d.v }); save(); drawSheet(); },
   plate: d => { const v = +d.v, p = S.set.plates; S.set.plates = p.includes(v) ? p.filter(x => x !== v) : [...p, v]; save(); render(); },
   exNote: () => open(noteSheet(S.live.items[S.live.cur].ex)),
   addWarm: () => { const it = S.live.items[S.live.cur]; it.sets.unshift(...warmFor(it).map(s => ({ ...s, a0: s.a, ok: false, k: 'w' }))); save(); render(); },
+  season: () => { const k = today(), y = +k.slice(0, 4) + (k.slice(5) > '06-30'); Z = S.season ? structuredClone(S.season) : { from: k, to: `${y}-06-30`, days: {}, off: [], skip: [] }; open(seasonSheet); },
+  zday: d => { const o = Object.values(Z.days).at(-1); if (Z.days[d.d]) delete Z.days[d.d]; else Z.days[d.d] = { h: o?.h || '20:00', min: o?.min || 120 }; drawSheet(); },
+  zadd: () => { Z.off.push({ from: today(), to: addDays(today(), 7) }); drawSheet(); }, zdel: d => { Z.off.splice(d.n, 1); drawSheet(); },
+  zok: () => {
+    if (Z.from > Z.to || Z.off.some(o => o.from > o.to)) return toastIn('Une date de fin est avant son début.'); if (!Object.keys(Z.days).length) return toastIn('Choisis au moins un jour.');
+    close(); const ds = zDates();
+    undoable(`${pl(ds.length, 'entraînement')} au planning.`, () => { S.season = Z; S.events = S.events.filter(e => !auto(e)); const kept = new Set(S.events.map(e => e.auto)); ds.filter(x => !kept.has(x.date)).forEach(x => S.events.push({ id: uid(), kind: 'entr', feel: 0, auto: x.date, ...x })); });
+  },
+  zoff: () => { close(); undoable('Entraînements à venir retirés.', () => { S.events = S.events.filter(e => !auto(e)); S.season = null; }); },
+  imp: () => { G = { txt: '', err: '', no: [] }; open(impSheet); }, mread: () => readCal(G.txt), mback: () => { G.list = null; drawSheet(); },
+  mno: d => { G.no = G.no.includes(d.x) ? G.no.filter(x => x !== d.x) : [...G.no, d.x]; drawSheet(); },
+  mok: () => { const l = M.forTeam(G.list, G.team).filter(m => !G.no.includes(m.ext)); close(); let r; undoable('', () => { S.set.team = G.team; r = M.merge(S.events, l, uid); }); toast(`${pl(r.add, 'match ajouté', 'matchs ajoutés')}, ${pl(r.upd, 'mis à jour', 'mis à jour')}.`, '<button data-a="undo">Annuler</button>'); },
   // séance en cours
   jump: d => { S.live.cur = +d.n; S.live.hold = 0; save(); render(); scrollTo(0, 0); },
   next: () => { const v = S.live, k = L.nextStep(v.items, v.cur).i; A.jump({ n: k }); },
@@ -451,14 +504,18 @@ const I = {
   tname: (el, d) => { tpl(d.id).name = el.value; }, note: el => { eL().note = el.value; },
   q: (el, d) => { const f = d.l === 'pk' ? P : F; f.q = el.value; $('#list-' + d.l).innerHTML = exoRows(f, d.l === 'pk' ? P.sel : null); },
   ls: (el, d) => { const it = S.live.items[S.live.cur]; it.sets[curSet(it)][d.f] = Math.max(0, L.num(el.value)); const p = $('#plates'); if (p && d.f === 'a') p.innerHTML = platesTxt(it.ex, L.num(el.value)); },
-  pmin: el => { Q.min = L.num(el.value); }, evmin: (el, d) => { S.events.find(e => e.id === d.id).min = Math.max(1, L.num(el.value)); },
+  popp: el => { Q.opp = el.value; }, ph: el => { Q.h = el.value; }, mtxt: el => { G.txt = el.value; },
+  evf: (el, d) => { const e = S.events.find(x => x.id === d.id); e[d.f] = el.value; e.own = true; }, zd: (el, d) => { Z.days[d.d][d.f] = d.f === 'min' ? Math.max(1, L.num(el.value)) : el.value; },
+  pmin: el => { Q.min = L.num(el.value); }, evmin: (el, d) => { const e = S.events.find(e => e.id === d.id); e.min = Math.max(1, L.num(el.value)); e.own = true; },
   xnote: (el, d) => setX(d.id, { note: el.value }), reach: el => { S.set.reach = L.num(el.value); },
   lmin: el => { eL().min = Math.max(1, L.num(el.value)); }, eds: (el, d) => { eL().items[d.n].sets[d.k][d.f] = Math.max(0, L.num(el.value)); },
   x: (el, d) => { X[d.f] = el.value; },
 };
 const K = {
   ss: (el, d) => { eT().items[d.n].ss = el.checked; render(); }, ptpl: el => { Q.tpl = el.value; }, pdate: el => { Q.date = el.value; },
-  evd: (el, d) => { if (el.value) S.events.find(e => e.id === d.id).date = el.value; render(); },
+  evd: (el, d) => { if (el.value) { const e = S.events.find(e => e.id === d.id); e.date = el.value; e.own = true; } render(); },
+  z: (el, d) => { if (el.value) Z[d.f] = el.value; $('#zn').textContent = zCount(); }, zo: (el, d) => { if (el.value) Z.off[d.n][d.f] = el.value; $('#zn').textContent = zCount(); },
+  mfile: async el => { const f = el.files[0]; el.value = ''; if (f) readCal(M.decode(await f.arrayBuffer())); }, mteam: el => { G.team = el.value; G.no = []; drawSheet(); },
   mv: (el, d) => { if (!el.value) return; S.plan.find(p => p.id === d.id).date = el.value; close(); render(); toast(`Déplacée au ${fdate(el.value)}.`); },
   ldate: el => { if (!el.value) return; const l = eL(), o = new Date(l.t), n = kdate(el.value); n.setHours(o.getHours(), o.getMinutes(), o.getSeconds()); l.t = +n; render(); },
   set: (el, d) => { S.set[d.f] = el.checked; }, xg: el => { X.group = el.value; }, xt: el => { X.type = el.value; }, xu: el => { X.uni = el.checked; },
@@ -496,7 +553,7 @@ function render() {
   tick(); wake();
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a]?.(b.dataset, b); });
-document.addEventListener('input', e => { const d = e.target.dataset; if (d.i) { I[d.i](e.target, d); if (!['q', 'x', 'pmin'].includes(d.i)) save(); } });
+document.addEventListener('input', e => { const d = e.target.dataset; if (d.i) { I[d.i](e.target, d); if (!['q', 'x', 'pmin', 'popp', 'ph', 'mtxt', 'zd'].includes(d.i)) save(); } });
 document.addEventListener('change', e => { const d = e.target.dataset; if (d.c) { K[d.c](e.target, d); save(); } });
 document.addEventListener('focusin', e => { if (e.target.matches('.big input,.edr input')) e.target.select(); });
 addEventListener('hashchange', () => { depth++; if (route()[0] !== 'bilan') edit = false; if (!toastEl.querySelector('button')) toastEl.hidden = true; close(); render(); });

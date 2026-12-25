@@ -6,8 +6,8 @@ const KEY = 'elan.v1';
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const fresh = () => ({
   v: 1, tpls: structuredClone(TEMPLATES), logs: [], plan: [], custom: [], skills: {}, live: null,
-  events: [], meas: [], ex: {}, // volley, mesures et tests, réglages par exercice
-  set: { sound: true, vib: true, step: 2.5, equip: null, bar: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], reach: 0 }, saved: 0,
+  events: [], season: null, meas: [], ex: {}, // volley, mesures et tests, réglages par exercice
+  set: { sound: true, vib: true, step: 2.5, equip: null, bar: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], reach: 0, team: '' }, saved: 0,
 });
 export let S = fresh();
 export let durable = true;
@@ -42,6 +42,7 @@ export const isBackup = o => {
     o.plan.every(p => id(p.id) && /^\d{4}-\d\d-\d\d$/.test(p.date)) &&
     o.custom.every(e => id(e.id) && str(e.name) && str(e.group) && arr(e.equip) && e.equip.every(id) && ['kg', 'pc', 'rep', 'sec', 'secl', 'cm', 'cht'].includes(e.type)) &&
     (o.events ?? []).every(e => id(e.id) && day(e.date) && ['entr', 'match'].includes(e.kind) && typeof e.min === 'number' && typeof e.feel === 'number') &&
+    (!o.season || (day(o.season.from) && day(o.season.to) && arr(o.season.off) && o.season.off.every(x => day(x.from) && day(x.to)) && Object.entries(o.season.days).every(([k, v]) => /^[0-6]$/.test(k) && typeof v.min === 'number' && str(v.h)))) &&
     (o.meas ?? []).every(m => id(m.id) && id(m.k) && day(m.d) && typeof m.v === 'number');
 };
 

@@ -1,14 +1,14 @@
 // État de l'appli, gardé dans le navigateur.
-import { EXOS, TEMPLATES } from './exos.js';
-import { CIRC, addDays, dkey, kdate, monday } from './logic.js';
+import { EXOS, TEMPLATES, TESTS } from './exos.js';
+import { CIRC, METRICS, addDays, dkey, kdate, monday } from './logic.js';
 
 const KEY = 'elan.v1';
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const fresh = () => ({
   v: 1, tpls: structuredClone(TEMPLATES), logs: [], plan: [], custom: [], skills: {}, live: null,
   events: [], season: null, meas: [], ex: {}, // volley, mesures et tests, réglages par exercice (note, barre, favori)
-  tv: 2, // version des séances modèles
-  set: { sound: true, vib: true, step: 2.5, equip: null, bar: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], reach: 0, team: '' }, saved: 0,
+  goals: [], tv: 2, // version des séances modèles
+  set: { sound: true, vib: true, step: 2.5, equip: null, bar: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], reach: 0, team: '', rir: true }, saved: 0,
 });
 // Complète un état plus ancien ; les séances modèles ajoutées depuis n'arrivent qu'une fois
 function load(o) {
@@ -40,17 +40,21 @@ export const allExos = () => [...EXOS, ...S.custom.filter(e => !e.off)];
 export const tpl = id => S.tpls.find(t => t.id === id);
 
 export const isBackup = o => {
-  const arr = x => Array.isArray(x), str = x => typeof x === 'string', set = s => s && typeof s.a === 'number' && typeof s.b === 'number';
+  const arr = x => Array.isArray(x), str = x => typeof x === 'string', num = x => typeof x === 'number', set = s => s && num(s.a) && num(s.b) && (s.r === undefined || num(s.r));
   const day = d => /^\d{4}-\d\d-\d\d$/.test(d);
   const id = x => str(x) && /^[a-z0-9-]+$/.test(x);
   const circ = c => c === undefined || (!!c && Object.hasOwn(CIRC, c.m) && [c.rounds, c.on, c.off, c.pause].every(n => Number.isInteger(n) && n >= 0 && n <= 600) && c.rounds > 0 && c.on > 0);
+  const its = l => arr(l) && l.every(i => id(i.ex) && [i.sets, i.lo, i.hi, i.rest].every(num));
+  const fin = f => f === undefined || (!!f && !!f.circ && circ(f.circ) && its(f.items));
   return !!o && o.v === 1 && arr(o.tpls) && arr(o.logs) && arr(o.plan) && arr(o.custom) &&
-    o.tpls.every(t => id(t.id) && circ(t.circ) && str(t.name) && arr(t.items) && t.items.every(i => id(i.ex) && [i.sets, i.lo, i.hi, i.rest].every(n => typeof n === 'number'))) &&
-    o.logs.every(l => id(l.id) && circ(l.circ) && str(l.name) && typeof l.t === 'number' && arr(l.items) && l.items.every(i => id(i.ex) && arr(i.sets) && i.sets.every(set))) &&
+    o.tpls.every(t => id(t.id) && circ(t.circ) && str(t.name) && its(t.items) && fin(t.fin)) &&
+    o.logs.every(l => id(l.id) && circ(l.circ) && circ(l.fin) && str(l.name) && typeof l.t === 'number' && arr(l.items) && l.items.every(i => id(i.ex) && arr(i.sets) && i.sets.every(set))) &&
     o.plan.every(p => id(p.id) && /^\d{4}-\d\d-\d\d$/.test(p.date)) &&
     o.custom.every(e => id(e.id) && str(e.name) && str(e.group) && arr(e.equip) && e.equip.every(id) && ['kg', 'pc', 'rep', 'sec', 'secl', 'cm', 'cht'].includes(e.type)) &&
     (o.events ?? []).every(e => id(e.id) && day(e.date) && ['entr', 'match'].includes(e.kind) && typeof e.min === 'number' && typeof e.feel === 'number') &&
     (!o.season || (day(o.season.from) && day(o.season.to) && arr(o.season.off) && o.season.off.every(x => day(x.from) && day(x.to)) && Object.entries(o.season.days).every(([k, v]) => /^[0-6]$/.test(k) && typeof v.min === 'number' && str(v.h)))) &&
+    Object.values(o.ex ?? {}).every(x => !!x && (x.def === undefined || (!!x.def && ['sets', 'lo', 'hi', 'rest'].every(k => num(x.def[k]))))) &&
+    (o.goals ?? []).every(g => id(g.id) && id(g.key) && ['ex', 'meas'].includes(g.kind) && (g.kind === 'meas' ? TESTS.some(q => q.k === g.key) : Object.hasOwn(METRICS, g.m)) && num(g.v) && (g.v0 === null || num(g.v0)) && day(g.by) && day(g.d0)) &&
     (o.meas ?? []).every(m => id(m.id) && id(m.k) && day(m.d) && typeof m.v === 'number');
 };
 

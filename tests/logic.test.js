@@ -100,3 +100,33 @@ test('bilan de semaine et séries regroupées', () => {
   assert.deepEqual([r.logs.length, r.volley.length, r.planned, r.done, r.min], [1, 1, 2, 1, 170]);
   assert.equal(L.fmtSets('kg', [st(75, 9), st(75, 8)]), '75 kg × 9, 8'); assert.equal(L.fmtSets('kg', [st(75, 9), st(70, 8)]), '75 kg × 9, 70 kg × 8');
 });
+test('charge conseillée avec la marge', () => {
+  const S = (a, b, r) => ({ a, b, ...(r !== undefined && { r }) }), h = (...w) => ({ work: w }), t = { n: 3, lo: 6, hi: 8 }, k = (...w) => { const x = L.suggest('kg', t, h(...w)); return x && [x.a, x.why]; };
+  assert.deepEqual(k(S(60, 8), S(60, 8), S(60, 8)), [62.5, 'top']); assert.deepEqual(k(S(60, 8, 3), S(60, 9, 3), S(60, 8, 3)), [65, 'easy']);
+  assert.deepEqual(k(S(60, 7, 3), S(60, 7, 2), S(60, 7, 2)), [62.5, 'room']); assert.equal(k(S(60, 7, 1), S(60, 7, 1), S(60, 6, 0)), null);
+  assert.deepEqual(k(S(60, 5, 0), S(60, 5, 0), S(60, 6, 0)), [57.5, 'heavy']); assert.equal(k(S(60, 5), S(60, 5), S(60, 5)), null);
+  assert.equal(L.suggestNow('kg', t, S(60, 8, 3)).a, 62.5); assert.equal(L.suggestNow('kg', t, S(60, 5, 0)).a, 57.5); assert.equal(L.suggestNow('kg', t, S(60, 7, 3)), null); assert.equal(L.suggestNow('pc', { lo: 6, hi: 8 }, S(0, 4, 0)), null);
+});
+test('déplacer un exercice garde des enchaînements cohérents', () => {
+  const mk = s => s.split('').map((c, i, a) => c === '+' ? null : { n: c, ss: a[i + 1] === '+' }).filter(Boolean), out = l => l.map(i => i.n + (i.ss ? '+' : '')).join('');
+  const mv = (s, a, b) => out(L.moveItem(mk(s), a, b));
+  assert.equal(mv('ABC', 0, 2), 'BCA'); assert.equal(mv('A+BC', 0, 1), 'B+AC'); assert.equal(mv('A+BC', 1, 2), 'ACB'); assert.equal(mv('A+BC', 0, 2), 'BCA'); assert.equal(mv('A+BC', 2, 1), 'A+C+B'); assert.equal(mv('A+B+CD', 1, 3), 'A+CDB');
+});
+test('objectif : tendance, retard, atteint', () => {
+  const T = '2026-12-25', p = (n, v) => ({ t: +L.kdate(L.addDays(T, n)), v }), g = o => ({ v: 100, v0: 80, d0: L.addDays(T, -40), by: L.addDays(T, 60), ...o }), up = [p(-40, 80), p(-20, 85), p(0, 90)];
+  let s = L.goalState(up, g(), T); assert.equal(s.st, 'ok'); assert.equal(s.eta, L.addDays(T, 40)); assert.equal(s.pct, .5);
+  assert.equal(L.goalState(up, g({ by: L.addDays(T, 20) }), T).st, 'slow'); assert.equal(L.goalState(up, g({ by: L.addDays(T, -1) }), T).st, 'late');
+  assert.equal(L.goalState([...up].map((x, i) => ({ ...x, v: 90 - i })), g(), T).st, 'flat'); assert.equal(L.goalState([p(0, 90)], g(), T).st, 'wait');
+  s = L.goalState(up, g({ v: 85 }), T); assert.deepEqual([s.st, s.on], ['done', L.addDays(T, -20)]);
+  assert.equal(L.goalState([p(-30, 2), p(-15, 1.95), p(0, 1.9)], g({ v: 1.8, v0: 2, low: true }), T).st, 'ok');
+  assert.equal(L.goalState([], g({ v0: null }), T).cur, null);
+});
+test('usage et circuit de fin séparé des séries', () => {
+  const now = Date.now(), l = [{ tpl: 'a', t: now - L.DAY }, { tpl: 'a', t: now - 90 * L.DAY }, { tpl: 'b', t: now }];
+  assert.deepEqual(L.usage(l, 'a', now), { n: 1, t: now - L.DAY }); assert.deepEqual(L.usage(l, 'z', now), { n: 0, t: 0 });
+  const h = L.historyOf([{ id: 'x', t: 1, items: [{ ex: 'p', sets: [st(0, 10)] }, { ex: 'p', c: 1, sets: [st(0, 20)] }] }], 'p'); assert.deepEqual(h.map(x => [x.circ, x.work[0].b]), [[false, 10], [true, 20]]);
+});
+test('niveau actuel : meilleur récent, ou dernier pour le poids', () => {
+  const T = '2026-12-25', p = [[-200, 120], [-60, 92], [-10, 114], [0, 110]].map(([n, v]) => ({ t: +L.kdate(L.addDays(T, n)), v }));
+  assert.equal(L.levelNow(p, T), 114); assert.equal(L.levelNow(p, T, { low: true }), 92); assert.equal(L.levelNow(p, T, { last: true }), 110); assert.equal(L.levelNow([], T), null);
+});

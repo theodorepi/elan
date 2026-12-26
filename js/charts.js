@@ -10,18 +10,19 @@ let live = [];
 export function reset() { live.forEach(e => ro.unobserve(e)); live = []; }
 const mount = (el, draw) => { el._draw = () => { el._w = el.clientWidth; if (el._w) draw(el._w); }; el._draw(); ro.observe(el); live.push(el); };
 
-export function line(el, pts, unit, dg = 1) {
+// goal : { v, v0, t0, t1 }, dessiné comme un trajet en pointillés jusqu'à l'échéance
+export function line(el, pts, unit, dg = 1, goal = null) {
   mount(el, W => {
     const H = 190, L = 40, R = 14, T = 26, B = 24;
-    const vs = pts.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), pad = (hi - lo) * .15 || hi * .1 || 1;
+    const vs = pts.map(p => p.v), all = goal ? [...vs, goal.v] : vs, lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * .15 || hi * .1 || 1;
     const ty = ticks(Math.max(0, lo - pad), hi + pad), y0 = ty[0], y1 = ty.at(-1);
-    const t0 = pts[0].t, t1 = pts.at(-1).t;
-    const X = t => pts.length === 1 ? (L + W - R) / 2 : L + (t - t0) / (t1 - t0 || 1) * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+    const t0 = pts[0].t, te = pts.at(-1).t, t1 = goal ? Math.max(te, goal.t1) : te, one = t0 === t1;
+    const X = t => one ? (L + W - R) / 2 : L + (t - t0) / (t1 - t0 || 1) * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
     const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`).join('');
-    const xl = pts.length === 1 ? [[t0, 'middle']] : [[t0, 'start'], [t1, 'end']];
+    const xl = one ? [[t0, 'middle']] : [[t0, 'start'], [t1, 'end']];
     el.innerHTML = `<svg width="${W}" height="${H}" role="img" tabindex="0" aria-label="De ${nf(vs[0], dg)} à ${nf(vs.at(-1), dg)} ${unit}">
       ${ty.map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${nf(v, dg)}</text>`).join('')}
-      ${pts.length > 1 ? `<path class="area" d="${d}L${X(t1)} ${H - B}L${X(t0)} ${H - B}Z"/>` : ''}<path class="ln" d="${d}"/>
+      ${pts.length > 1 ? `<path class="area" d="${d}L${X(te)} ${H - B}L${X(t0)} ${H - B}Z"/>` : ''}<path class="ln" d="${d}"/>${goal ? `<path class="gl" d="M${X(Math.max(t0, goal.t0))} ${Y(goal.v0)}L${X(goal.t1)} ${Y(goal.v)}"/><circle class="gd" cx="${X(goal.t1)}" cy="${Y(goal.v)}" r="5"/>` : ''}
       ${xl.map(([t, a]) => `<text x="${X(t)}" y="${H - 5}" text-anchor="${a}">${day(t)}</text>`).join('')}
       <line class="cross" y1="${T}" y2="${H - B}"/><circle class="dot" r="5"/></svg><div class="tip"></div>`;
     const svg = el.firstChild, dot = svg.querySelector('.dot'), cr = svg.querySelector('.cross'), tip = el.lastChild;

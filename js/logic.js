@@ -59,8 +59,9 @@ export const metricsOf = (t, bw) => bw ? ['bw1', 'reps', 'lest', 'tot'] : ({ kg:
 export function historyOf(logs, ex, before = Infinity) {
   const out = [];
   for (const l of logs) if (l.t < before) {
-    const sets = l.items.filter(i => i.ex === ex).flatMap(i => i.sets);
-    if (work(sets).length) out.push({ t: l.t, log: l.id, circ: !!l.circ, sets, work: work(sets) });
+    const its = l.items.filter(i => i.ex === ex);
+    // un circuit et des séries classiques d'une même séance restent séparés
+    for (const circ of [false, true]) { const sets = its.filter(i => !!(l.circ || i.c) === circ).flatMap(i => i.sets); if (work(sets).length) out.push({ t: l.t, log: l.id, circ, sets, work: work(sets) }); }
   }
   return out.sort((x, y) => x.t - y.t);
 }
@@ -225,3 +226,60 @@ export function toRate(e, now) {
 }
 // Séries d'une séance, regroupées quand la charge ne change pas : 75 kg × 9, 8, 8
 export const fmtSets = (t, sets) => (t === 'kg' || t === 'cm') && sets.length > 1 && sets[0].a && sets.every(s => s.a === sets[0].a) ? `${nf(sets[0].a, 2)} ${unitA(t)} × ${sets.map(s => nf(s.b, 0)).join(', ')}` : sets.map(s => fmtSet(t, s)).join(', ');
+
+// Charge conseillée d'une séance à l'autre. r = marge notée (reps encore possibles, 3 veut dire 3 ou plus)
+export function suggest(type, target, last, step = 2.5) {
+  if (!last || !['kg', 'pc'].includes(type) || !target.hi) return null;
+  const w = last.work, top = Math.max(...w.map(s => s.a)), rs = w.map(s => s.r).filter(x => x !== undefined), avg = rs.reduce((a, b) => a + b, 0) / rs.length;
+  const up = advice(type, target, last, step);
+  if (up) return rs.length === w.length && avg >= 3 && top >= 40 ? { a: top + 2 * step, why: 'easy' } : { a: up, why: 'top' };
+  if (w.length < 2 || rs.length * 2 < w.length || !w.every(s => s.a === top) || (type === 'kg' && !top)) return null;
+  if (avg >= 2 && w.every(s => s.b >= target.lo && s.b + (s.r ?? 0) > target.hi)) return { a: top + step, why: 'room' };
+  if (avg <= .5 && w.filter(s => s.b < target.lo).length * 2 >= w.length && top > step) return { a: top - step, why: 'heavy' };
+  return null;
+}
+// Même idée pendant la séance, à partir de la série qui vient d'être faite
+export function suggestNow(type, target, s, step = 2.5) {
+  if (!s || s.r === undefined || !['kg', 'pc'].includes(type) || (type === 'kg' && !s.a)) return null;
+  if (s.r >= 3 && s.b >= target.hi) return { a: s.a + step, why: 'more' };
+  if (s.r === 0 && s.b < target.lo && s.a > step) return { a: s.a - step, why: 'less' };
+  return null;
+}
+
+// Déplace un exercice. À l'intérieur d'un enchaînement, l'enchaînement reste ; en sortir ou y entrer le met à jour.
+export function moveItem(items, from, to) {
+  let a = from, b = from; while (a > 0 && items[a - 1].ss) a--; while (b < items.length - 1 && items[b].ss) b++;
+  if (to >= a && to <= b) { const f = items.map(i => i.ss); items.splice(to, 0, ...items.splice(from, 1)); items.forEach((i, k) => { i.ss = f[k]; }); return items; }
+  const it = items[from]; if (from && items[from - 1].ss) items[from - 1].ss = !!it.ss;
+  items.splice(from, 1); it.ss = to > 0 && !!items[to - 1].ss; items.splice(to, 0, it); items.at(-1).ss = false;
+  return items;
+}
+
+// Séances modèles par usage : { n: fois sur 60 jours, t: dernière fois }
+export function usage(logs, id, now) {
+  const ls = logs.filter(l => l.tpl === id);
+  return { n: ls.filter(l => l.t > now - 60 * DAY).length, t: Math.max(0, ...ls.map(l => l.t)) };
+}
+
+// Niveau actuel : meilleure valeur des 90 derniers jours, ou dernière valeur (poids)
+export function levelNow(pts, today, { low, last } = {}) {
+  const rec = pts.filter(p => p.t >= +kdate(today) - 90 * DAY), vs = (rec.length ? rec : pts.slice(-1)).map(p => p.v);
+  return !vs.length ? null : last ? vs.at(-1) : low ? Math.min(...vs) : Math.max(...vs);
+}
+// Où en est un objectif. pts : mesures triées ; g : { v, v0, d0, by, low, last }
+export function goalState(pts, g, today) {
+  const base = g.v0 ?? pts.find(p => dkey(p.t) >= g.d0)?.v ?? null, dir = base === null ? (g.low ? -1 : 1) : g.v < base ? -1 : 1;
+  const hit = pts.find(p => dkey(p.t) >= g.d0 && dir * (p.v - g.v) >= -1e-9);
+  const now = +kdate(today), rec = pts.filter(p => p.t >= now - 90 * DAY), cur = levelNow(pts, today, { low: dir < 0, last: g.last });
+  const out = { cur, pct: hit ? 1 : cur === null || base === null || base === g.v ? 0 : Math.max(0, Math.min(1, (cur - base) / (g.v - base))) };
+  if (hit) return { ...out, st: 'done', on: dkey(hit.t) };
+  if (g.by < today) return { ...out, st: 'late' };
+  // tendance : droite des moindres carrés sur 90 jours, avec au moins 3 mesures étalées sur 2 semaines
+  if (rec.length < 3 || rec.at(-1).t - rec[0].t < 14 * DAY) return { ...out, st: 'wait' };
+  const mt = rec.reduce((n, p) => n + p.t, 0) / rec.length, mv = rec.reduce((n, p) => n + p.v, 0) / rec.length;
+  const k = rec.reduce((n, p) => n + (p.t - mt) * (p.v - mv), 0) / rec.reduce((n, p) => n + (p.t - mt) ** 2, 0);
+  const left = (g.v - (mv + k * (now - mt))) / k;
+  if (k * dir <= 0 || left > 1095 * DAY) return { ...out, st: 'flat' };
+  const eta = addDays(today, Math.max(1, Math.ceil(left / DAY)));
+  return { ...out, st: eta <= g.by ? 'ok' : 'slow', eta };
+}
